@@ -6,6 +6,10 @@ published.
 
 ## [Unreleased]
 
+No unreleased changes.
+
+## [0.2.0] - 2026-11-29
+
 ### Added
 
 - `--version` and `-v` print the package version and exit without scanning.
