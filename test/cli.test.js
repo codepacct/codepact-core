@@ -1,6 +1,16 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import {
+	chmodSync,
+	existsSync,
+	mkdtempSync,
+	mkdirSync,
+	readFileSync,
+	readdirSync,
+	rmSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -123,6 +133,160 @@ test("CLI exits 2 on bad arguments, unreadable paths, and malformed config files
 		)
 		assert.equal(malformedConfig.status, 2)
 		assert.match(malformedConfig.stderr, /^codepact:/m)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI reports nonexistent scan paths with the OS error and emits no report", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-missing-path-"))
+	try {
+		const missing = join(dir, "missing.rs")
+		const result = spawnSync(process.execPath, [cli, missing], { encoding: "utf8" })
+		assert.equal(result.status, 2)
+		assert.equal(result.stdout, "")
+		assert.match(result.stderr, /ENOENT/)
+		assert.ok(result.stderr.includes(missing), result.stderr)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI reports the path and OS error for a broken Rust symlink", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-broken-link-"))
+	try {
+		const link = join(dir, "broken.rs")
+		if (!trySymlink(join(dir, "missing.rs"), link, "file")) {
+			t.skip("Creating symlinks is not permitted in this environment")
+			return
+		}
+
+		const result = spawnSync(process.execPath, [cli, link], { encoding: "utf8" })
+		assert.equal(result.status, 2)
+		assert.equal(result.stdout, "")
+		assert.match(result.stderr, /ENOENT/)
+		assert.ok(result.stderr.includes(link), result.stderr)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI reports unreadable Rust files with the path and permission error", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-unreadable-file-"))
+	const file = join(dir, "private.rs")
+	let restricted = false
+	try {
+		writeFileSync(file, ["#[contracterror]", "pub enum PrivateError { Denied = 1 }"].join("\n"))
+		try {
+			chmodSync(file, 0)
+			restricted = true
+		} catch (error) {
+			if (error.code === "EPERM" || error.code === "EACCES" || error.code === "ENOSYS") {
+				t.skip("File permissions cannot be changed in this environment")
+				return
+			}
+			throw error
+		}
+
+		let permissionDenied = false
+		try {
+			readFileSync(file)
+		} catch (error) {
+			if (error.code === "EACCES" || error.code === "EPERM") permissionDenied = true
+			else throw error
+		}
+		if (!permissionDenied) {
+			t.skip("The current process can still read files with no read permissions")
+			return
+		}
+
+		const result = spawnSync(process.execPath, [cli, file], { encoding: "utf8" })
+		assert.equal(result.status, 2)
+		assert.equal(result.stdout, "")
+		assert.match(result.stderr, /(?:EACCES|EPERM|permission denied)/i)
+		assert.ok(result.stderr.includes(file), result.stderr)
+	} finally {
+		if (restricted) chmodSync(file, 0o600)
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI reports unreadable scanned directories with the path and permission error", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-unreadable-dir-"))
+	const contracts = join(dir, "contracts")
+	mkdirSync(contracts)
+	let restricted = false
+	try {
+		try {
+			chmodSync(contracts, 0)
+			restricted = true
+		} catch (error) {
+			if (error.code === "EPERM" || error.code === "EACCES" || error.code === "ENOSYS") {
+				t.skip("Directory permissions cannot be changed in this environment")
+				return
+			}
+			throw error
+		}
+
+		let permissionDenied = false
+		try {
+			readdirSync(contracts)
+		} catch (error) {
+			if (error.code === "EACCES" || error.code === "EPERM") permissionDenied = true
+			else throw error
+		}
+		if (!permissionDenied) {
+			t.skip("The current process can still read directories with no permissions")
+			return
+		}
+
+		const result = spawnSync(process.execPath, [cli, contracts], { encoding: "utf8" })
+		assert.equal(result.status, 2)
+		assert.equal(result.stdout, "")
+		assert.match(result.stderr, /(?:EACCES|EPERM|permission denied)/i)
+		assert.ok(result.stderr.includes(contracts), result.stderr)
+	} finally {
+		if (restricted) chmodSync(contracts, 0o700)
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI emits no partial text, JSON, or --out report when scanning later paths fails", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-no-partial-report-"))
+	try {
+		const readable = join(dir, "readable.rs")
+		const missing = join(dir, "missing.rs")
+		writeFileSync(readable, ["#[contracterror]", "pub enum ReadableError { Ok = 1 }"].join("\n"))
+
+		for (const args of [
+			[readable, missing],
+			["--json", readable, missing],
+		]) {
+			const result = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" })
+			assert.equal(result.status, 2)
+			assert.equal(result.stdout, "")
+			assert.match(result.stderr, /ENOENT/)
+			assert.ok(result.stderr.includes(missing), result.stderr)
+		}
+
+		const out = join(dir, "report.json")
+		writeFileSync(out, "existing report\n")
+		const result = spawnSync(process.execPath, [cli, "--json", "--out", out, readable, missing], {
+			encoding: "utf8",
+		})
+		assert.equal(result.status, 2)
+		assert.equal(result.stdout, "")
+		assert.match(result.stderr, /ENOENT/)
+		assert.ok(result.stderr.includes(missing), result.stderr)
+		assert.equal(readFileSync(out, "utf8"), "existing report\n")
+
+		const newOut = join(dir, "new-report.json")
+		const noCreate = spawnSync(process.execPath, [cli, "--json", "--out", newOut, readable, missing], {
+			encoding: "utf8",
+		})
+		assert.equal(noCreate.status, 2)
+		assert.equal(noCreate.stdout, "")
+		assert.equal(existsSync(newOut), false)
 	} finally {
 		rmSync(dir, { recursive: true, force: true })
 	}
