@@ -24,7 +24,7 @@ item should be usable on its own before the next one starts.
 - [ ] Stable `v1` Action tag
 - [ ] SARIF output for code scanning
 - [ ] GitHub annotation output from the core CLI
-- [ ] A shared finding format with Soroban Forge
+- [ ] A shared finding format with Soroban Merge Guard
 
 ## Later
 
