@@ -118,6 +118,7 @@ export function analyze(enums, config = {}) {
 			const shared = [...a.values].filter((value) => b.values.has(value)).sort((x, y) => x - y)
 
 			if (shared.length > 0) {
+				const collidingVariant = b.declaration.variants.find((variant) => a.values.has(variant.value))
 				report({
 					rule: "code-collision",
 					identity: ["code-collision", ...[a, b].map((span) => JSON.stringify([
@@ -126,7 +127,7 @@ export function analyze(enums, config = {}) {
 					])).sort()],
 					severity: "error",
 					file: b.declaration.file,
-					line: b.declaration.line,
+					line: collidingVariant.line,
 					message:
 						`${a.declaration.name} (${a.declaration.file}) and ${b.declaration.name} ` +
 						`(${b.declaration.file}) both define code${shared.length > 1 ? "s" : ""} ` +

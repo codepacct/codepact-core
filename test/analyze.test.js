@@ -32,16 +32,26 @@ test("flags a repeated code inside one enum", () => {
 	assert.match(findings[0].message, /E0081/)
 })
 
-test("flags the same code defined by two different enums", () => {
+test("points a cross-enum collision to the variant that defines the shared code", () => {
 	const findings = analyze([
 		declaration("RouterError", "router.rs", [["PairNotFound", 300]]),
-		declaration("FactoryError", "factory.rs", [["NotInitialized", 300]]),
+		declaration("FactoryError", "factory.rs", [["OtherError", 200], ["NotInitialized", 300]]),
 	])
 
-	assert.deepEqual(
-		findings.map((finding) => finding.rule),
-		["code-collision"],
-	)
+	assert.equal(findings.length, 1)
+	assert.deepEqual(findings[0], {
+		rule: "code-collision",
+		identity: [
+			"code-collision",
+			JSON.stringify(["factory.rs", "FactoryError", [["300", ["NotInitialized"]]]]),
+			JSON.stringify(["router.rs", "RouterError", [["300", ["PairNotFound"]]]]),
+		],
+		severity: "error",
+		file: "factory.rs",
+		line: 3,
+		message: "RouterError (router.rs) and FactoryError (factory.rs) both define code 300. " +
+			"A caller that only sees the numeric code cannot tell which contract rejected the call.",
+	})
 })
 
 test("overlapping ranges without a shared code are a warning, not an error", () => {
