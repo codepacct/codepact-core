@@ -66,6 +66,21 @@ test("CLI scans clean and broken example fixtures with expected exit codes and f
 	}
 })
 
+test("CLI requires --out to name a file", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-out-"))
+	t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+	const directory = spawnSync(process.execPath, [cli, "--out", dir, cleanExample], { encoding: "utf8" })
+	assert.equal(directory.status, 2, directory.stderr)
+	assert.ok(directory.stderr.includes(dir), directory.stderr)
+	assert.match(directory.stderr, /--out requires a file path/)
+
+	const path = join(dir, "report.json")
+	const file = spawnSync(process.execPath, [cli, "--json", "--out", path, cleanExample], { encoding: "utf8" })
+	assert.equal(file.status, 0, file.stderr)
+	assert.ok(JSON.parse(readFileSync(path, "utf8")).enums.length > 0)
+})
+
 test("CLI handles warning-only workspaces differently with and without --strict", () => {
 	const dir = mkdtempSync(join(tmpdir(), "codepact-strict-"))
 	try {
