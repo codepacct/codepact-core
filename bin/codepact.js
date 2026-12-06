@@ -220,6 +220,9 @@ function main() {
 
 	const annotations = emitGithub && findings.length > 0 ? toGithubAnnotations(findings) : ""
 	if (options.out) {
+		if (statSync(options.out, { throwIfNoEntry: false })?.isDirectory()) {
+			throw new Error(`--out requires a file path. "${options.out}" is a directory.`)
+		}
 		writeFileSync(options.out, `${output}\n`)
 		if (annotations) process.stdout.write(`${annotations}\n`)
 	} else {
