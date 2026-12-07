@@ -210,9 +210,11 @@ function buildScopes(source) {
 	return { ids, itemContext }
 }
 
+const INTEGER_LITERAL = "(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*)(?:u32)?"
+
 function integerLiteral(value) {
-	if (!/^(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*)$/.test(value)) return null
-	const number = Number(value.replace(/_/g, ""))
+	if (!new RegExp(`^${INTEGER_LITERAL}$`).test(value)) return null
+	const number = Number(value.replace(/u32$/, "").replace(/_/g, ""))
 	return Number.isInteger(number) && number >= 0 && number <= 0xffffffff ? number : null
 }
 
@@ -233,7 +235,7 @@ function findConstants(source, scopes) {
 }
 
 function resolveExpression(expression, constants) {
-	const token = "(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*|[A-Za-z_][A-Za-z0-9_]*)"
+	const token = `(?:${INTEGER_LITERAL}|[A-Za-z_][A-Za-z0-9_]*)`
 	if (!new RegExp(`^\\s*${token}(?:\\s*[+-]\\s*${token})*\\s*$`).test(expression)) return null
 	const parts = expression.match(new RegExp(`${token}|[+-]`, "g"))
 	const operand = (part) => integerLiteral(part) ?? (constants.has(part) ? constants.get(part) : null)
