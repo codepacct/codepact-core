@@ -1,7 +1,10 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { analyze } from "../src/analyze.js"
 
 import { parseContractErrors } from "../src/parse.js"
+
+
 
 test("reads variant names, explicit codes and hexadecimal codes", () => {
 	const source = [
@@ -164,4 +167,102 @@ test("bounds a missing enum by the next qualified attribute", () => {
 test("resolves constants in a qualified contracterror enum", () => {
 	const source = "const BASE: u32 = 200;\n#[soroban_sdk::contracterror]\nenum E { A = BASE, B = BASE + 1 }"
 	assert.deepEqual(parseContractErrors(source)[0].variants.map((v) => v.value), [200, 201])
+})
+
+
+test("resolves decimal and hexadecimal literals with a u32 suffix", () => {
+	const source = [
+		"#[contracterror]",
+		"enum E {",
+		"    Decimal = 300u32,",
+		"    Hexadecimal = 0x12Cu32,",
+		"    Underscore = 1_000u32,",
+		"    Zero = 0u32,",
+		"    Maximum = 4294967295u32,",
+		"}",
+	].join("\n")
+
+	const [declaration] = parseContractErrors(source)
+
+	assert.deepEqual(
+		declaration.variants.map(({ name, value }) => [name, value]),
+		[
+			["Decimal", 300],
+			["Hexadecimal", 300],
+			["Underscore", 1000],
+			["Zero", 0],
+			["Maximum", 4294967295],
+		],
+	)
+})
+
+test("preserves unsupported suffixes and overflowing literals as unresolved", () => {
+	const source = [
+		"#[contracterror]",
+		"enum E {",
+		"    Unsupported = 300u64,",
+		"    Signed = 300i32,",
+		"    Overflow = 4294967296u32,",
+		"}",
+	].join("\n")
+
+	const [declaration] = parseContractErrors(source)
+
+	assert.deepEqual(
+		declaration.variants.map(({ name, value, valueState }) => [
+			name, value, valueState,
+		]),
+		[
+			["Unsupported", null, "unresolved"],
+			["Signed", null, "unresolved"],
+			["Overflow", null, "unresolved"],
+		],
+	)
+})
+
+
+test("suffixed literals participate in duplicate checks", () => {
+	const source = [
+		"#[contracterror]",
+		"enum E { A = 300u32, B = 0x12Cu32 }",
+	].join("\n")
+
+	const findings = analyze(parseContractErrors(source))
+
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].rule, "duplicate-discriminant")
+})
+
+test("suffixed literals participate in range checks", () => {
+	const source = [
+		"#[contracterror]",
+		"enum E { InRange = 205u32, OutOfRange = 300u32 }",
+	].join("\n")
+
+	const findings = analyze(parseContractErrors(source), {
+		ranges: { E: [200, 299] },
+	})
+
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].rule, "range-violation")
+	assert.match(findings[0].message, /OutOfRange/)
+})
+
+test("resolves suffixed constants and simple arithmetic", () => {
+	const source = [
+		"const BASE: u32 = 200u32;",
+		"#[contracterror]",
+		"enum E { A = BASE, B = 300u32 + 1, C = 0x12Cu32 - 1 }",
+	].join("\n")
+
+	const [declaration] = parseContractErrors(source)
+
+	assert.deepEqual(
+		declaration.variants.map(({ name, value }) => [name, value]),
+		[
+			["A", 200],
+			["B", 301],
+			["C", 299],
+		],
+	)
 })
