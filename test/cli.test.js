@@ -344,3 +344,24 @@ test("CLI rejects invalid and conflicting --format options with exit code 2", ()
 		assert.match(result.stderr, /^codepact: /)
 	}
 })
+
+test("--require-enums checks the combined scan and preserves JSON output", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "codepact-empty-"))
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const file = join(root, "empty.rs")
+	writeFileSync(file, "")
+	const scan = (...args) => spawnSync(process.execPath, [cli, "--json", ...args], { encoding: "utf8" })
+
+	const normal = scan(root, file)
+	assert.equal(normal.status, 0, normal.stderr)
+	assert.deepEqual(JSON.parse(normal.stdout).enums, [])
+
+	const required = scan("--require-enums", root, file)
+	assert.equal(required.status, 1, required.stderr)
+	assert.ok(required.stderr.includes(root + ", " + file))
+	assert.equal(required.stdout, normal.stdout)
+
+	const mixed = scan("--require-enums", root, cleanExample)
+	assert.equal(mixed.status, 0, mixed.stderr)
+	assert.equal(mixed.stderr, "")
+})

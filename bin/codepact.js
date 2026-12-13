@@ -25,6 +25,7 @@ Options:
   --format <name>    Output format: text, json, markdown, or github.
   --out <file>       Write the report to a file instead of stdout.
   --config <file>    JSON config with "ranges" and/or "ignore" keys.
+  --require-enums    Fail if no #[contracterror] enums are found.
   --strict           Treat warnings as failures.
   --write-baseline <file>  Record current findings as accepted.
   --baseline <file>  Report and fail only on findings not in the baseline.
@@ -33,7 +34,7 @@ Options:
 
 Exit codes:
   0  no errors (and no warnings when --strict is set)
-  1  at least one finding failed the run
+  1  a finding failed the run or required enums were missing
   2  the tool could not run (bad arguments, unreadable file)
 `
 
@@ -53,6 +54,7 @@ function parseArguments(argv) {
 		out: null,
 		config: null,
 		strict: false,
+		requireEnums: false,
 		baseline: null,
 		writeBaseline: null,
 		version: false,
@@ -82,6 +84,9 @@ function parseArguments(argv) {
 				options.format = validateFormat(value)
 				break
 			}
+			case "--require-enums":
+				options.requireEnums = true
+				break
 			case "--strict":
 				options.strict = true
 				break
@@ -225,6 +230,11 @@ function main() {
 	} else {
 		const rendered = annotations ? `${output}\n\n${annotations}` : output
 		process.stdout.write(`${rendered}\n`)
+	}
+
+	if (options.requireEnums && enums.length === 0) {
+		console.error(`No #[contracterror] enums found in ${options.paths.join(", ")}`)
+		return 1
 	}
 
 	const counts = summarize(findings)
