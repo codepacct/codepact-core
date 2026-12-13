@@ -70,6 +70,9 @@ node bin/codepact.js contracts/ --format=github
 # Fail on warnings too
 node bin/codepact.js contracts/ --strict
 
+# Fail when any discriminant cannot be resolved
+node bin/codepact.js contracts/ --fail-on-unresolved
+
 # Print the version
 node bin/codepact.js --version
 ```

@@ -87,7 +87,7 @@ The parser resolves same-scope `const` declarations and `+` or `-` expressions.
 It does not resolve imported constants, macro output, function calls or complex
 expressions. Those variants are reported as `_unresolved_` and excluded from
 collision and range checks. A clean report does not prove an unresolved code is
-safe.
+safe. `--fail-on-unresolved` turns unresolved discriminants into a failure.
 
 ## Suppressing a rule
 
