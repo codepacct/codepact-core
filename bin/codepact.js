@@ -26,6 +26,7 @@ Options:
   --out <file>       Write the report to a file instead of stdout.
   --config <file>    JSON config with "ranges" and/or "ignore" keys.
   --strict           Treat warnings as failures.
+  --fail-on-unresolved  Treat unresolved discriminants as failures.
   --write-baseline <file>  Record current findings as accepted.
   --baseline <file>  Report and fail only on findings not in the baseline.
   -v, --version      Print the Codepact version and exit.
@@ -53,6 +54,7 @@ function parseArguments(argv) {
 		out: null,
 		config: null,
 		strict: false,
+		failOnUnresolved: false,
 		baseline: null,
 		writeBaseline: null,
 		version: false,
@@ -84,6 +86,9 @@ function parseArguments(argv) {
 			}
 			case "--strict":
 				options.strict = true
+				break
+			case "--fail-on-unresolved":
+				options.failOnUnresolved = true
 				break
 			case "--baseline":
 				options.baseline = argv[++i]
@@ -227,8 +232,12 @@ function main() {
 		process.stdout.write(`${rendered}\n`)
 	}
 
+	const unresolved = enums.reduce(
+		(count, declaration) => count + declaration.variants.filter((variant) => variant.valueState === "unresolved").length,
+		0,
+	)
 	const counts = summarize(findings)
-	const failed = counts.errors > 0 || (options.strict && counts.warnings > 0)
+	const failed = counts.errors > 0 || (options.strict && counts.warnings > 0) || (options.failOnUnresolved && unresolved > 0)
 	return !options.writeBaseline && failed ? 1 : 0
 }
 

@@ -344,3 +344,57 @@ test("CLI rejects invalid and conflicting --format options with exit code 2", ()
 		assert.match(result.stderr, /^codepact: /)
 	}
 })
+
+test("CLI --fail-on-unresolved fails only when discriminants cannot be resolved", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-unresolved-"))
+	try {
+		const resolvedDir = join(dir, "resolved")
+		const unresolvedDir = join(dir, "unresolved")
+		mkdirSync(resolvedDir)
+		mkdirSync(unresolvedDir)
+
+		writeFileSync(
+			join(resolvedDir, "errors.rs"),
+			["const BASE: u32 = 100;", "#[contracterror]", "pub enum ResolvedError { First = BASE + 1 }"].join("\n"),
+		)
+		writeFileSync(
+			join(unresolvedDir, "errors.rs"),
+			["#[contracterror]", "pub enum UnresolvedError { External = shared::CODE }"].join("\n"),
+		)
+
+		// Without the flag, unresolved discriminants still exit 0
+		const defaultUnresolved = spawnSync(process.execPath, [cli, unresolvedDir], { encoding: "utf8" })
+		assert.equal(defaultUnresolved.status, 0, defaultUnresolved.stderr)
+		assert.match(defaultUnresolved.stdout, /could not be resolved/)
+
+		// With --fail-on-unresolved, resolved workspace exits 0 across text, --json, and --markdown
+		for (const extra of [[], ["--json"], ["--markdown"]]) {
+			const res = spawnSync(process.execPath, [cli, "--fail-on-unresolved", ...extra, resolvedDir], {
+				encoding: "utf8",
+			})
+			assert.equal(res.status, 0, res.stderr)
+		}
+
+		// With --fail-on-unresolved, unresolved workspace exits 1 across text, --json, and --markdown
+		const textRes = spawnSync(process.execPath, [cli, "--fail-on-unresolved", unresolvedDir], {
+			encoding: "utf8",
+		})
+		assert.equal(textRes.status, 1, textRes.stderr)
+		assert.match(textRes.stdout, /could not be resolved/)
+
+		const jsonRes = spawnSync(process.execPath, [cli, "--fail-on-unresolved", "--json", unresolvedDir], {
+			encoding: "utf8",
+		})
+		assert.equal(jsonRes.status, 1, jsonRes.stderr)
+		const parsed = JSON.parse(jsonRes.stdout)
+		assert.equal(parsed.enums[0].variants[0].valueState, "unresolved")
+
+		const mdRes = spawnSync(process.execPath, [cli, "--fail-on-unresolved", "--markdown", unresolvedDir], {
+			encoding: "utf8",
+		})
+		assert.equal(mdRes.status, 1, mdRes.stderr)
+		assert.match(mdRes.stdout, /_unresolved_/)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
