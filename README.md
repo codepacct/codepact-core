@@ -72,7 +72,13 @@ node bin/codepact.js contracts/ --strict
 
 # Print the version
 node bin/codepact.js --version
+
+# Scan a directory whose name begins with a hyphen
+node bin/codepact.js -- --generated
 ```
+
+Everything after `--` is a path, even when it starts with `-`. An unknown
+option before `--` still exits `2`.
 
 In GitHub Actions (`GITHUB_ACTIONS=true`), Codepact automatically emits
 `::error` and `::warning` workflow commands alongside the text report unless

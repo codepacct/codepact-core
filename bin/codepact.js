@@ -97,6 +97,11 @@ function parseArguments(argv) {
 				options.out = argv[++i]
 				if (!options.out) throw new Error("--out requires a file path")
 				break
+			case "--":
+				// everything after -- is a path, even when it looks like a flag
+				for (const rest of argv.slice(i + 1)) options.paths.push(rest)
+				i = argv.length
+				break
 			case "--config":
 				options.config = argv[++i]
 				if (!options.config) throw new Error("--config requires a file path")

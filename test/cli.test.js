@@ -128,6 +128,37 @@ test("CLI exits 2 on bad arguments, unreadable paths, and malformed config files
 	}
 })
 
+test("CLI treats everything after -- as a path", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-ddash-"))
+	try {
+		const dashed = join(dir, "--clean")
+		mkdirSync(dashed)
+		writeFileSync(
+			join(dashed, "errors.rs"),
+			[
+				"#[contracterror]",
+				"#[derive(Copy, Clone, Debug, Eq, PartialEq)]",
+				"#[repr(u32)]",
+				"pub enum DashedError {",
+				"    Missing = 700,",
+				"    Duplicated = 700,",
+				"}",
+				"",
+			].join("\n"),
+		)
+
+		const scanned = spawnSync(process.execPath, [cli, "--", join(dir, "--clean")], { encoding: "utf8" })
+		assert.equal(scanned.status, 1, "a collision inside the dashed directory is reported")
+		assert.match(scanned.stdout, /Duplicated/, "the dashed directory is scanned")
+
+		const unknown = spawnSync(process.execPath, [cli, "--not-a-flag", "--", dashed], { encoding: "utf8" })
+		assert.equal(unknown.status, 2, "a flag before -- is still an error")
+		assert.match(unknown.stderr, /Unknown option/)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
 test("CLI scans qualified attributes and detects collisions", () => {
 	const dir = mkdtempSync(join(tmpdir(), "codepact-"))
 	try {
