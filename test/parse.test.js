@@ -165,3 +165,61 @@ test("resolves constants in a qualified contracterror enum", () => {
 	const source = "const BASE: u32 = 200;\n#[soroban_sdk::contracterror]\nenum E { A = BASE, B = BASE + 1 }"
 	assert.deepEqual(parseContractErrors(source)[0].variants.map((v) => v.value), [200, 201])
 })
+
+test("recognizes contracterror attributes with arguments", () => {
+	const source = [
+		"#[contracterror(export = false)]",
+		"pub enum First { A = 1 }",
+		"#[soroban_sdk::contracterror(export = false)]",
+		"pub enum Second { B = 2 }",
+		"#[contracterror()]",
+		"pub enum Third { C = 3 }",
+		"#[ contracterror ( export = false ) ]",
+		"pub enum Fourth { D = 4 }",
+	].join("\n")
+
+	assert.deepEqual(
+		parseContractErrors(source).map(({ name, line, variants }) => [name, line, variants.map((v) => [v.name, v.value])]),
+		[
+			["First", 1, [["A", 1]]],
+			["Second", 3, [["B", 2]]],
+			["Third", 5, [["C", 3]]],
+			["Fourth", 7, [["D", 4]]],
+		],
+	)
+})
+
+test("handles nested parentheses and commas inside contracterror arguments", () => {
+	const source = [
+		"#[contracterror(export = false, meta(a, b(c, d)), flag)]",
+		"pub enum Nested { A = 1 }",
+		"#[soroban_sdk::contracterror(wrapper(enum), mode = (1, 2))]",
+		"pub enum WithKeywordInArgs { B = 2 }",
+	].join("\n")
+
+	assert.deepEqual(
+		parseContractErrors(source).map(({ name, line, variants }) => [name, line, variants.map((v) => [v.name, v.value])]),
+		[
+			["Nested", 1, [["A", 1]]],
+			["WithKeywordInArgs", 3, [["B", 2]]],
+		],
+	)
+})
+
+test("ignores malformed contracterror attributes with arguments and bounds missing enums", () => {
+	const source = [
+		"#[contracterror_extra(export = false)]",
+		"pub enum NotAnError { A = 1 }",
+		"#[contracterror(export = false) trailing]",
+		"pub enum AlsoNotAnError { B = 2 }",
+		"#[contracterror]",
+		"struct NotAnEnum;",
+		"#[contracterror(export = false)]",
+		"pub enum Real { C = 3 }",
+	].join("\n")
+
+	assert.deepEqual(
+		parseContractErrors(source).map(({ name, line }) => [name, line]),
+		[["Real", 7]],
+	)
+})

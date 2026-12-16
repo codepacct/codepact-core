@@ -9,7 +9,7 @@
 
 import { blankComments } from "./comments.js"
 
-const ATTRIBUTE = /#\s*\[\s*(?:::\s*)?(?:(?:r#)?[_\p{XID_Start}][_\p{XID_Continue}]*\s*::\s*)*contracterror\s*\]/gu
+const ATTRIBUTE_START = /#\s*\[\s*(?:::\s*)?(?:(?:r#)?[_\p{XID_Start}][_\p{XID_Continue}]*\s*::\s*)*contracterror\s*([\](])/gu
 const IDENT_CHAR = /[A-Za-z0-9_]/
 
 /**
@@ -40,16 +40,14 @@ export function parseContractErrors(source, filePath = "<memory>") {
 
 	let cursor = 0
 	while (true) {
-		ATTRIBUTE.lastIndex = cursor
-		const attribute = ATTRIBUTE.exec(clean)
+		const attribute = findAttribute(clean, cursor)
 		if (!attribute) break
 		const attributeAt = attribute.index
-		cursor = ATTRIBUTE.lastIndex
+		cursor = attribute.end
 
 		// Only look for the enum keyword before the next attribute, so an
 		// attribute that is not followed by an enum cannot swallow the next one.
-		ATTRIBUTE.lastIndex = cursor
-		const nextAttribute = ATTRIBUTE.exec(clean)
+		const nextAttribute = findAttribute(clean, cursor)
 		const limit = nextAttribute ? nextAttribute.index : clean.length
 
 		const keywordAt = findEnumKeyword(clean, cursor, limit)
@@ -122,16 +120,44 @@ function findEnumKeyword(source, from, limit) {
 	return -1
 }
 
-function matchBrace(source, openAt) {
+function findAttribute(source, from) {
+	let pos = from
+	while (pos < source.length) {
+		ATTRIBUTE_START.lastIndex = pos
+		const match = ATTRIBUTE_START.exec(source)
+		if (!match) return null
+
+		if (match[1] === "]") {
+			return { index: match.index, end: ATTRIBUTE_START.lastIndex }
+		}
+
+		const closeParen = matchDelimiter(source, ATTRIBUTE_START.lastIndex - 1, "(", ")")
+		if (closeParen !== -1) {
+			const closeBracket = skipWhitespace(source, closeParen + 1)
+			if (source[closeBracket] === "]") {
+				return { index: match.index, end: closeBracket + 1 }
+			}
+		}
+
+		pos = ATTRIBUTE_START.lastIndex
+	}
+	return null
+}
+
+function matchDelimiter(source, openAt, open, close) {
 	let depth = 0
 	for (let i = openAt; i < source.length; i++) {
-		if (source[i] === "{") depth++
-		else if (source[i] === "}") {
+		if (source[i] === open) depth++
+		else if (source[i] === close) {
 			depth--
 			if (depth === 0) return i
 		}
 	}
 	return -1
+}
+
+function matchBrace(source, openAt) {
+	return matchDelimiter(source, openAt, "{", "}")
 }
 
 /** Split an enum body on top-level commas, keeping each entry's offset. */
