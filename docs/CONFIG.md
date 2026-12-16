@@ -36,7 +36,7 @@ code `2`) because a configuration mistake must not look like a clean scan:
 - `ignore` is not an array, contains a non-string, contains an unknown rule id,
   or lists the same rule twice
 - `ranges` is not an object
-- an enum name is empty
+- a `ranges` key is not a Rust identifier
 - a block is not a two element array
 - a bound is not an integer or does not fit in `u32`
 - a block is inverted (`low > high`)
