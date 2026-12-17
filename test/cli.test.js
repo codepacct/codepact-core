@@ -183,6 +183,16 @@ test("CLI prints its version for both aliases", () => {
 	}
 })
 
+test("CLI prints version as JSON with --version --json", () => {
+	for (const flag of ["--version", "-v"]) {
+		const result = spawnSync(process.execPath, [cli, flag, "--json"], { encoding: "utf8" })
+		assert.equal(result.status, 0, result.stderr)
+		const parsed = JSON.parse(result.stdout)
+		assert.deepEqual(parsed, { version })
+		assert.equal(result.stderr, "")
+	}
+})
+
 test("CLI rejects a malformed config with the file name", () => {
 	const dir = mkdtempSync(join(tmpdir(), "codepact-config-"))
 	try {
