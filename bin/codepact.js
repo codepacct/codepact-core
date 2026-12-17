@@ -21,6 +21,7 @@ cross-contract code collisions and overlapping code ranges.
 
 Options:
   --json             Emit machine readable JSON instead of text.
+                     With --version, prints {"version":"..."}.
   --markdown         Emit a Markdown registry table instead of text.
   --format <name>    Output format: text, json, markdown, or github.
   --out <file>       Write the report to a file instead of stdout.
@@ -170,7 +171,11 @@ function main() {
 	}
 
 	if (options.version) {
-		process.stdout.write(`${VERSION}\n`)
+		if (options.json) {
+			process.stdout.write(JSON.stringify({ version: VERSION }) + "\n")
+		} else {
+			process.stdout.write(`${VERSION}\n`)
+		}
 		return 0
 	}
 
