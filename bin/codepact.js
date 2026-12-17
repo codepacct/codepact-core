@@ -44,6 +44,10 @@ function validateFormat(value) {
 	return value
 }
 
+function filesystemError(operation, path, error) {
+	return new Error(`Cannot ${operation} ${JSON.stringify(path)}: ${error.message}`, { cause: error })
+}
+
 function parseArguments(argv) {
 	const options = {
 		paths: [],
@@ -145,10 +149,21 @@ function collectRustFiles(root) {
 
 	while (stack.length > 0) {
 		const current = stack.pop()
-		const stats = statSync(current)
+		let stats
+		try {
+			stats = statSync(current)
+		} catch (error) {
+			throw filesystemError("inspect", current, error)
+		}
 
 		if (stats.isDirectory()) {
-			for (const entry of readdirSync(current)) {
+			let entries
+			try {
+				entries = readdirSync(current)
+			} catch (error) {
+				throw filesystemError("read directory", current, error)
+			}
+			for (const entry of entries) {
 				if (SKIPPED_DIRECTORIES.has(entry)) continue
 				stack.push(join(current, entry))
 			}
@@ -183,10 +198,20 @@ function main() {
 	const enums = []
 	for (const path of options.paths) {
 		for (const file of collectRustFiles(path)) {
-			const canonical = realpathSync(file)
+			let canonical
+			try {
+				canonical = realpathSync(file)
+			} catch (error) {
+				throw filesystemError("resolve", file, error)
+			}
 			if (seenFiles.has(canonical)) continue
 			seenFiles.add(canonical)
-			const source = readFileSync(file, "utf8")
+			let source
+			try {
+				source = readFileSync(file, "utf8")
+			} catch (error) {
+				throw filesystemError("read file", file, error)
+			}
 			enums.push(...parseContractErrors(source, relative(process.cwd(), file) || file))
 		}
 	}
