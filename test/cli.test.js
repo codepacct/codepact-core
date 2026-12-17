@@ -344,3 +344,23 @@ test("CLI rejects invalid and conflicting --format options with exit code 2", ()
 		assert.match(result.stderr, /^codepact: /)
 	}
 })
+
+test("CLI handles an empty .rs file with exit code 0", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-empty-"))
+	try {
+		writeFileSync(join(dir, "empty.rs"), "")
+
+		const textResult = spawnSync(process.execPath, [cli, dir], { encoding: "utf8" })
+		assert.equal(textResult.status, 0, textResult.stderr)
+		assert.match(textResult.stdout, /No #\[contracterror\] enums found\./)
+		assert.equal(textResult.stderr, "")
+
+		const jsonResult = spawnSync(process.execPath, [cli, "--json", dir], { encoding: "utf8" })
+		assert.equal(jsonResult.status, 0, jsonResult.stderr)
+		const report = JSON.parse(jsonResult.stdout)
+		assert.deepEqual(report.enums, [])
+		assert.deepEqual(report.findings, [])
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})

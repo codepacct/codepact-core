@@ -165,3 +165,7 @@ test("resolves constants in a qualified contracterror enum", () => {
 	const source = "const BASE: u32 = 200;\n#[soroban_sdk::contracterror]\nenum E { A = BASE, B = BASE + 1 }"
 	assert.deepEqual(parseContractErrors(source)[0].variants.map((v) => v.value), [200, 201])
 })
+
+test("returns an empty list for an empty file", () => {
+	assert.deepEqual(parseContractErrors("", "empty.rs"), [])
+})
