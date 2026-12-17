@@ -240,3 +240,33 @@ test("recognizes misplaced attributes without consuming later enums", async () =
 	assert.deepEqual(parsed.enums.map((item) => item.name), ["Right"])
 	assert.deepEqual(parseContractErrors(source, "sample.rs"), parsed.enums)
 })
+
+test("resolves Self:: and EnumName:: associated constants from the same scope", () => {
+	const source = [
+		"const BASE: u32 = 100;",
+		"#[contracterror]",
+		"pub enum VaultError {",
+		"    A = Self::BASE,",
+		"    B = Self::BASE + 1,",
+		"    C = VaultError::BASE,",
+		"    D = VaultError::BASE + 2,",
+		"    E = Self::UNKNOWN,",
+		"    F = VaultError::UNKNOWN,",
+		"    G = OtherError::BASE,",
+		"}",
+	].join("\n")
+
+	const variants = parseContractErrors(source)[0].variants
+	assert.deepEqual(
+		variants.map((v) => [v.name, v.value, v.valueState]),
+		[
+			["A", 100, undefined],
+			["B", 101, undefined],
+			["C", 100, undefined],
+			["D", 102, undefined],
+			["E", null, "unresolved"],
+			["F", null, "unresolved"],
+			["G", null, "unresolved"],
+		],
+	)
+})
