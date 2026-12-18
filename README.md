@@ -77,6 +77,9 @@ node bin/codepact.js --version
 node bin/codepact.js -- --generated
 ```
 
+See the [registry example](examples/registry.md), generated from
+[examples/registry](examples/registry), for a preview of the Markdown output.
+
 Everything after `--` is a path, even when it starts with `-`. An unknown
 option before `--` still exits `2`.
 

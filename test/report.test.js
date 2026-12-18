@@ -1,7 +1,35 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { spawnSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
 
 import { toMarkdown, toGithubAnnotations } from "../src/report.js"
+
+const repositoryRoot = fileURLToPath(new URL("../", import.meta.url))
+
+test("registry example Markdown matches CLI generated output", () => {
+	const generatedDirectory = mkdtempSync(join(tmpdir(), "codepact-registry-"))
+	const generatedFile = join(generatedDirectory, "registry.md")
+
+	try {
+		const result = spawnSync(
+			process.execPath,
+			["bin/codepact.js", "examples/registry", "--markdown", "--out", generatedFile],
+			{ cwd: repositoryRoot, encoding: "utf8" },
+		)
+
+		assert.equal(result.status, 0, result.stderr)
+		assert.equal(
+			readFileSync(generatedFile, "utf8"),
+			readFileSync(join(repositoryRoot, "examples/registry.md"), "utf8"),
+		)
+	} finally {
+		rmSync(generatedDirectory, { recursive: true, force: true })
+	}
+})
 
 function countUnescapedPipes(line) {
 	let count = 0
