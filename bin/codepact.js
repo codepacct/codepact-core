@@ -192,6 +192,12 @@ function main() {
 		return 0
 	}
 
+	// Validate the output target before scanning or writing anything, so an
+	// invalid --out cannot leave side effects such as a created baseline file.
+	if (options.out && statSync(options.out, { throwIfNoEntry: false })?.isDirectory()) {
+		throw new Error(`--out requires a file path. "${options.out}" is a directory.`)
+	}
+
 	const config = options.config ? loadConfig(options.config) : {}
 
 	// Deduplicate by resolved real path (following symlinks) so overlapping or
@@ -245,9 +251,6 @@ function main() {
 
 	const annotations = emitGithub && findings.length > 0 ? toGithubAnnotations(findings) : ""
 	if (options.out) {
-		if (statSync(options.out, { throwIfNoEntry: false })?.isDirectory()) {
-			throw new Error(`--out requires a file path. "${options.out}" is a directory.`)
-		}
 		writeFileSync(options.out, `${output}\n`)
 		if (annotations) process.stdout.write(`${annotations}\n`)
 	} else {
