@@ -434,3 +434,50 @@ test("--require-enums checks the combined scan and preserves JSON output", (t) =
 	assert.equal(mixed.status, 0, mixed.stderr)
 	assert.equal(mixed.stderr, "")
 })
+
+test("CLI --quiet suppresses summary and baseline lines in text mode without changing findings, formats, or exit codes", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-quiet-"))
+	t.after(() => rmSync(dir, { recursive: true, force: true }))
+	const env = { ...process.env, GITHUB_ACTIONS: "" }
+
+	const brokenQuiet = spawnSync(process.execPath, [cli, "--quiet", brokenExample], { encoding: "utf8", env })
+	assert.equal(brokenQuiet.status, 1, brokenQuiet.stderr)
+	assert.doesNotMatch(brokenQuiet.stdout, /\d+ enum\(s\), \d+ error\(s\), \d+ warning\(s\)\./)
+	assert.match(brokenQuiet.stdout, /code-collision/)
+	assert.match(brokenQuiet.stdout, /FactoryError/)
+	assert.match(brokenQuiet.stdout, /RouterError/)
+
+	const cleanQuiet = spawnSync(process.execPath, [cli, "--quiet", cleanExample], { encoding: "utf8", env })
+	assert.equal(cleanQuiet.status, 0, cleanQuiet.stderr)
+	assert.doesNotMatch(cleanQuiet.stdout, /\d+ enum\(s\), \d+ error\(s\), \d+ warning\(s\)\./)
+	assert.match(cleanQuiet.stdout, /TokenError/)
+
+	const baselineFile = join(dir, "baseline.json")
+	const writeBaselineQuiet = spawnSync(
+		process.execPath,
+		[cli, "--quiet", "--write-baseline", baselineFile, brokenExample],
+		{ encoding: "utf8", env },
+	)
+	assert.equal(writeBaselineQuiet.status, 0, writeBaselineQuiet.stderr)
+	assert.doesNotMatch(writeBaselineQuiet.stdout, /^Baseline:/m)
+	assert.doesNotMatch(writeBaselineQuiet.stdout, /\d+ enum\(s\), \d+ error\(s\), \d+ warning\(s\)\./)
+
+	const useBaselineQuiet = spawnSync(
+		process.execPath,
+		[cli, "--quiet", "--baseline", baselineFile, brokenExample],
+		{ encoding: "utf8", env },
+	)
+	assert.equal(useBaselineQuiet.status, 0, useBaselineQuiet.stderr)
+	assert.doesNotMatch(useBaselineQuiet.stdout, /^Baseline:/m)
+	assert.doesNotMatch(useBaselineQuiet.stdout, /\d+ enum\(s\), \d+ error\(s\), \d+ warning\(s\)\./)
+
+	const jsonNormal = spawnSync(process.execPath, [cli, "--json", "--baseline", baselineFile, brokenExample], { encoding: "utf8", env })
+	const jsonQuiet = spawnSync(process.execPath, [cli, "--quiet", "--json", "--baseline", baselineFile, brokenExample], { encoding: "utf8", env })
+	assert.equal(jsonQuiet.status, jsonNormal.status)
+	assert.equal(jsonQuiet.stdout, jsonNormal.stdout)
+
+	const mdNormal = spawnSync(process.execPath, [cli, "--markdown", "--baseline", baselineFile, brokenExample], { encoding: "utf8", env })
+	const mdQuiet = spawnSync(process.execPath, [cli, "--quiet", "--markdown", "--baseline", baselineFile, brokenExample], { encoding: "utf8", env })
+	assert.equal(mdQuiet.status, mdNormal.status)
+	assert.equal(mdQuiet.stdout, mdNormal.stdout)
+})

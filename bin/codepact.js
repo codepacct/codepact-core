@@ -27,6 +27,7 @@ Options:
   --config <file>    JSON config with "ranges" and/or "ignore" keys.
   --require-enums    Fail if no #[contracterror] enums are found.
   --strict           Treat warnings as failures.
+  --quiet            Suppress the summary and baseline lines in text mode.
   --write-baseline <file>  Record current findings as accepted.
   --baseline <file>  Report and fail only on findings not in the baseline.
   -v, --version      Print the Codepact version and exit.
@@ -54,6 +55,7 @@ function parseArguments(argv) {
 		out: null,
 		config: null,
 		strict: false,
+		quiet: false,
 		requireEnums: false,
 		baseline: null,
 		writeBaseline: null,
@@ -89,6 +91,9 @@ function parseArguments(argv) {
 				break
 			case "--strict":
 				options.strict = true
+				break
+			case "--quiet":
+				options.quiet = true
 				break
 			case "--baseline":
 				options.baseline = argv[++i]
@@ -234,11 +239,17 @@ function main() {
 	let output
 	if (format === "json") output = JSON.stringify({ enums, findings, ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
 	else {
-		output = format === "markdown" ? toMarkdown(enums, findings) : toText(enums, findings)
+		const isText = format !== "markdown"
+		output = isText ? toText(enums, findings) : toMarkdown(enums, findings)
+		if (isText && options.quiet && enums.length > 0) {
+			output = output.replace(/\n+\d+ enum\(s\), \d+ error\(s\), \d+ warning\(s\)\.$/, "")
+		}
 		if (baselineStatus) {
-			const message = `Baseline: ${baselineStatus.accepted} accepted, ${baselineStatus.stale.length} stale` +
-				(baselineStatus.written === undefined ? "." : `; ${baselineStatus.written} recorded.`)
-			output += `\n\n${message}`
+			if (!options.quiet || !isText) {
+				const message = `Baseline: ${baselineStatus.accepted} accepted, ${baselineStatus.stale.length} stale` +
+					(baselineStatus.written === undefined ? "." : `; ${baselineStatus.written} recorded.`)
+				output += `\n\n${message}`
+			}
 			for (const identity of baselineStatus.stale) process.stderr.write(`Stale: ${JSON.stringify(identity)}\n`)
 		}
 	}
