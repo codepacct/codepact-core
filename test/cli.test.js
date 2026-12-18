@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -192,7 +192,9 @@ test("CLI scans qualified attributes and detects collisions", () => {
 })
 
 test("CLI deduplicates repeated, overlapping, and symlinked scan paths", () => {
-	const dir = mkdtempSync(join(tmpdir(), "codepact-dedupe-"))
+	// On macOS, tmpdir() can use /var while cwd resolves through /private/var.
+	// Use one spelling for both absolute scan paths and the spawned cwd.
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "codepact-dedupe-")))
 	try {
 		const contracts = join(dir, "contracts")
 		mkdirSync(contracts)
