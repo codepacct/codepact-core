@@ -86,6 +86,9 @@ In GitHub Actions (`GITHUB_ACTIONS=true`), Codepact automatically emits
 
 Exit codes: `0` clean, `1` findings failed the run, `2` the tool could not run.
 
+See [`docs/CLI.md`](docs/CLI.md) for the full list of flags, defaults, exit
+codes, and examples.
+
 ### Configuration
 
 `codepact.config.json` reserves a numeric block per enum and can silence rules:
