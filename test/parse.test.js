@@ -223,3 +223,24 @@ test("ignores malformed contracterror attributes with arguments and bounds missi
 		[["Real", 7]],
 	)
 })
+
+test("ignores attributes inside raw strings with several # delimiters", () => {
+	const source = [
+		'pub const RAW: &str = r##"prefix "# #[contracterror] pub enum FakeRaw { A = 1 }"##;',
+		'pub const BYTES: &[u8] = br##"prefix "# #[contracterror] pub enum FakeBytes { B = 2 }"##;',
+		"",
+		"#[contracterror]",
+		"pub enum RealError {",
+		"    Ok = 1,",
+		"}",
+	].join("\n")
+
+	const declarations = parseContractErrors(source, "raw.rs")
+
+	assert.equal(declarations.length, 1)
+	assert.equal(declarations[0].name, "RealError")
+	assert.deepEqual(
+		declarations[0].variants.map((variant) => [variant.name, variant.value]),
+		[["Ok", 1]],
+	)
+})
