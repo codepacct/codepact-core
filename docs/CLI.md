@@ -1,5 +1,14 @@
 # Codepact CLI
 
+## JSON output
+
+Use `--json` to emit a machine-readable report. Its top-level fields are:
+
+- `version`: the Codepact package version that produced the report.
+- `enums`: the contract error enums found by the scan.
+- `findings`: the analysis findings.
+- `baseline`: baseline status, when a baseline option is used.
+
 ## Require at least one enum
 
 Use `codepact --require-enums contracts/` in CI when a successful scan should

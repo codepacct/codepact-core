@@ -232,7 +232,7 @@ function main() {
 	const emitGithub = format === "github" || (format === null && process.env.GITHUB_ACTIONS === "true")
 
 	let output
-	if (format === "json") output = JSON.stringify({ enums, findings, ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
+	if (format === "json") output = JSON.stringify({ version: VERSION, enums, findings, ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
 	else {
 		output = format === "markdown" ? toMarkdown(enums, findings) : toText(enums, findings)
 		if (baselineStatus) {

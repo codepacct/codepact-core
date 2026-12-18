@@ -38,6 +38,7 @@ test("CLI scans clean and broken example fixtures with expected exit codes and f
 		})
 		assert.equal(cleanJson.status, 0, cleanJson.stderr)
 		const parsedClean = JSON.parse(cleanJson.stdout)
+		assert.equal(parsedClean.version, version)
 		assert.ok(parsedClean.enums.length > 0)
 		assert.deepEqual(parsedClean.findings, [])
 
