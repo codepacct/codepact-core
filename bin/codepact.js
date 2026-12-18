@@ -29,6 +29,7 @@ Options:
   --strict           Treat warnings as failures.
   --write-baseline <file>  Record current findings as accepted.
   --baseline <file>  Report and fail only on findings not in the baseline.
+  --                 Treat every later argument as a path, even if it starts with a hyphen.
   -v, --version      Print the Codepact version and exit.
   -h, --help         Show this message.
 

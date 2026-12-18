@@ -26,6 +26,7 @@ test("CLI reports --help with usage and exit code 0", () => {
 		const result = spawnSync(process.execPath, [cli, flag], { encoding: "utf8" })
 		assert.equal(result.status, 0, result.stderr)
 		assert.match(result.stdout, /codepact \[options\]/)
+		assert.match(result.stdout, /^\s+--\s+Treat every later argument as a path/m)
 		assert.equal(result.stderr, "")
 	}
 })
@@ -146,27 +147,45 @@ test("CLI exits 2 on bad arguments, unreadable paths, and malformed config files
 test("CLI treats everything after -- as a path", () => {
 	const dir = mkdtempSync(join(tmpdir(), "codepact-ddash-"))
 	try {
+		const enumSource = [
+			"#[contracterror]",
+			"#[derive(Copy, Clone, Debug, Eq, PartialEq)]",
+			"#[repr(u32)]",
+			"pub enum DashedError {",
+			"    Missing = 700,",
+			"    Duplicated = 700,",
+			"}",
+			"",
+		].join("\n")
 		const dashed = join(dir, "--clean")
 		mkdirSync(dashed)
-		writeFileSync(
-			join(dashed, "errors.rs"),
-			[
-				"#[contracterror]",
-				"#[derive(Copy, Clone, Debug, Eq, PartialEq)]",
-				"#[repr(u32)]",
-				"pub enum DashedError {",
-				"    Missing = 700,",
-				"    Duplicated = 700,",
-				"}",
-				"",
-			].join("\n"),
-		)
+		writeFileSync(join(dashed, "errors.rs"), enumSource)
 
-		const scanned = spawnSync(process.execPath, [cli, "--", join(dir, "--clean")], { encoding: "utf8" })
+		// Pass a relative path whose name begins with "-" so option parsing would
+		// reject it without the separator.
+		const scanned = spawnSync(process.execPath, [cli, "--", "--clean"], {
+			cwd: dir,
+			encoding: "utf8",
+		})
 		assert.equal(scanned.status, 1, "a collision inside the dashed directory is reported")
 		assert.match(scanned.stdout, /Duplicated/, "the dashed directory is scanned")
 
-		const unknown = spawnSync(process.execPath, [cli, "--not-a-flag", "--", dashed], { encoding: "utf8" })
+		// --help after -- is a path too, not the help flag.
+		const helpDirectory = join(dir, "--help")
+		mkdirSync(helpDirectory)
+		writeFileSync(join(helpDirectory, "errors.rs"), enumSource)
+		const helpAsPath = spawnSync(process.execPath, [cli, "--", "--help"], {
+			cwd: dir,
+			encoding: "utf8",
+		})
+		assert.equal(helpAsPath.status, 1, helpAsPath.stderr)
+		assert.match(helpAsPath.stdout, /Duplicated/, "--help after -- is scanned as a path")
+		assert.doesNotMatch(helpAsPath.stdout, /codepact \[options\]/)
+
+		const unknown = spawnSync(process.execPath, [cli, "--not-a-flag", "--", "--clean"], {
+			cwd: dir,
+			encoding: "utf8",
+		})
 		assert.equal(unknown.status, 2, "a flag before -- is still an error")
 		assert.match(unknown.stderr, /Unknown option/)
 	} finally {
