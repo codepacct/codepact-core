@@ -17,6 +17,11 @@
 
 export const RULES = [
 	{
+		id: "attribute-misplaced",
+		severity: "error",
+		summary: "The contracterror attribute is attached to a non-enum item.",
+	},
+	{
 		id: "duplicate-discriminant",
 		severity: "error",
 		summary: "Two variants of the same enum are assigned the same numeric code.",
@@ -48,11 +53,22 @@ export const RULES = [
  * @param {{ignore?: string[], ranges?: Record<string, [number, number]>}} [config]
  * @returns {Finding[]}
  */
-export function analyze(enums, config = {}) {
+export function analyze(enums, config = {}, misplaced = []) {
 	const ignored = new Set(config.ignore ?? [])
 	const findings = []
 	const report = (finding) => {
 		if (!ignored.has(finding.rule)) findings.push(finding)
+	}
+
+	for (const item of misplaced) {
+		report({
+			rule: "attribute-misplaced",
+			severity: "error",
+			file: item.file,
+			line: item.line,
+			identity: ["attribute-misplaced", item.file, item.kind, item.name],
+			message: `#[contracterror] is attached to ${item.kind}${item.name ? ` ${item.name}` : ""}; it can only be used on an enum.`,
+		})
 	}
 
 	for (const declaration of enums) {

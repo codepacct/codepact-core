@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync, realpathSync } from "node:fs"
 import { join, relative, resolve, dirname, basename } from "node:path"
 
-import { parseContractErrors } from "../src/parse.js"
+import { parseContractErrorItems } from "../src/parse.js"
 import { analyze, summarize } from "../src/analyze.js"
 import { toText, toMarkdown, toGithubAnnotations } from "../src/report.js"
 import { createBaseline, compareBaseline } from "../src/baseline.js"
@@ -199,17 +199,20 @@ function main() {
 	// while keeping the first-seen relative path for display.
 	const seenFiles = new Set()
 	const enums = []
+	const misplaced = []
 	for (const path of options.paths) {
 		for (const file of collectRustFiles(path)) {
 			const canonical = withPathError("resolve", file, () => realpathSync(file))
 			if (seenFiles.has(canonical)) continue
 			seenFiles.add(canonical)
 			const source = withPathError("read", file, () => readFileSync(file, "utf8"))
-			enums.push(...parseContractErrors(source, relative(process.cwd(), file) || file))
+			const parsed = parseContractErrorItems(source, relative(process.cwd(), file) || file)
+			enums.push(...parsed.enums)
+			misplaced.push(...parsed.misplaced)
 		}
 	}
 
-	let findings = analyze(enums, config)
+	let findings = analyze(enums, config, misplaced)
 	let baselineStatus = null
 	if (options.writeBaseline) {
 		const baseline = createBaseline(findings)

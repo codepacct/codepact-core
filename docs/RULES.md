@@ -1,5 +1,16 @@
 # Rules Reference
 
+## `attribute-misplaced`
+
+**Severity:** error
+
+`#[contracterror]` only applies to an enum. When it is attached to a recognizable non-enum item, the finding reports its kind and attribute line; move the attribute to an error enum or remove it.
+
+```rust
+#[contracterror]
+pub struct NotAnError; // ERROR: attribute belongs on an enum
+```
+
 ## `duplicate-code`
 
 **Severity:** error
