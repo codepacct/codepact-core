@@ -32,11 +32,17 @@ const IDENT_CHAR = /[A-Za-z0-9_]/
  * @returns {ErrorEnum[]}
  */
 export function parseContractErrors(source, filePath = "<memory>") {
+	return parseContractErrorItems(source, filePath).enums
+}
+
+/** Parse enums and recognizable non-enum items bearing the attribute. */
+export function parseContractErrorItems(source, filePath = "<memory>") {
 	const clean = blankComments(source)
 	const lineOffsets = buildLineOffsets(clean)
 	const scopes = buildScopes(clean)
 	const constants = findConstants(clean, scopes)
 	const found = []
+	const misplaced = []
 
 	let cursor = 0
 	while (true) {
@@ -50,10 +56,14 @@ export function parseContractErrors(source, filePath = "<memory>") {
 		const nextAttribute = findAttribute(clean, cursor)
 		const limit = nextAttribute ? nextAttribute.index : clean.length
 
-		const keywordAt = findEnumKeyword(clean, cursor, limit)
-		if (keywordAt === -1) continue
+		const item = findAttachedItem(clean, cursor, limit)
+		if (!item) continue
+		if (item.kind !== "enum") {
+			misplaced.push({ kind: item.kind, name: item.name, file: filePath, line: lineOf(lineOffsets, attributeAt) })
+			continue
+		}
 
-		const identifier = readIdentifier(clean, skipWhitespace(clean, keywordAt + 4))
+		const identifier = readIdentifier(clean, skipWhitespace(clean, item.index + 4))
 		if (!identifier) continue
 
 		const bodyStart = clean.indexOf("{", identifier.end)
@@ -72,7 +82,7 @@ export function parseContractErrors(source, filePath = "<memory>") {
 		cursor = bodyEnd + 1
 	}
 
-	return found
+	return { enums: found, misplaced }
 }
 
 function buildLineOffsets(source) {
@@ -107,17 +117,22 @@ function readIdentifier(source, i) {
 	return { name: source.slice(i, j), end: j }
 }
 
-function findEnumKeyword(source, from, limit) {
-	let i = from
-	while (i < limit) {
-		const at = source.indexOf("enum", i)
-		if (at === -1 || at >= limit) return -1
-		const before = at === 0 ? " " : source[at - 1]
-		const after = at + 4 < source.length ? source[at + 4] : " "
-		if (!IDENT_CHAR.test(before) && !IDENT_CHAR.test(after)) return at
-		i = at + 4
+// Only consider the item immediately attached to this attribute. Never search
+// forward through a struct body or a later unannotated enum.
+function findAttachedItem(source, from, limit) {
+	let i = skipWhitespace(source, from)
+	while (i < limit && source[i] === "#" && source[skipWhitespace(source, i + 1)] === "[") {
+		const open = skipWhitespace(source, i + 1)
+		const end = matchDelimiter(source, open, "[", "]")
+		if (end === -1 || end >= limit) return null
+		i = skipWhitespace(source, end + 1)
 	}
-	return -1
+	const prefix = /^(?:pub(?:\s*\([^)]*\))?\s+)?(?:(?:unsafe|async|default)\s+)*/.exec(source.slice(i, limit))[0]
+	i += prefix.length
+	const match = /^(enum|struct|union|fn|trait|impl|mod|type|const|static|use|extern|macro_rules)\b/.exec(source.slice(i, limit))
+	if (!match) return null
+	const identifier = readIdentifier(source, skipWhitespace(source, i + match[0].length))
+	return { kind: match[1], index: i, name: identifier ? identifier.name : "" }
 }
 
 function findAttribute(source, from) {

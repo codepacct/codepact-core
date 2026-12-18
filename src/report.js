@@ -11,7 +11,7 @@ import { summarize } from "./analyze.js"
 export function toText(enums, findings) {
 	const lines = []
 
-	if (enums.length === 0) {
+	if (enums.length === 0 && findings.length === 0) {
 		return "No #[contracterror] enums found."
 	}
 
@@ -81,8 +81,8 @@ export function toMarkdown(enums, findings) {
 	const lines = ["# Contract error registry", ""]
 
 	if (enums.length === 0) {
-		lines.push("No `#[contracterror]` enums found.")
-		return lines.join("\n")
+		lines.push("No `#[contracterror]` enums found.", "")
+		if (findings.length === 0) return lines.join("\n").trimEnd()
 	}
 
 	lines.push("| Code | Enum | Variant | Source |")

@@ -434,3 +434,17 @@ test("--require-enums checks the combined scan and preserves JSON output", (t) =
 	assert.equal(mixed.status, 0, mixed.stderr)
 	assert.equal(mixed.stderr, "")
 })
+
+test("CLI reports misplaced attributes even when no enums are found", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-misplaced-"))
+	try {
+		const file = join(dir, "wrong.rs")
+		writeFileSync(file, "#[contracterror]\nstruct Wrong;\nenum Unrelated { A = 1 }\n")
+		for (const args of [[], ["--markdown"], ["--json"]]) {
+			const result = spawnSync(process.execPath, [cli, ...args, file], { encoding: "utf8" })
+			assert.equal(result.status, 1, result.stderr)
+			assert.match(result.stdout, /attribute-misplaced/)
+			assert.match(result.stdout, /struct Wrong/)
+		}
+	} finally { rmSync(dir, { recursive: true, force: true }) }
+})

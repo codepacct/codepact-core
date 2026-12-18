@@ -177,3 +177,17 @@ test("CLI finds collisions involving constants", async () => {
 		assert.ok(JSON.parse(result.stdout).findings.some((finding) => finding.rule === "code-collision"))
 	} finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test("misplaced attributes produce suppressible error findings with locations", async () => {
+	const { parseContractErrorItems } = await import("../src/parse.js")
+	const parsed = parseContractErrorItems("#[contracterror]\npub struct Wrong;\n", "wrong.rs")
+	const findings = analyze(parsed.enums, {}, parsed.misplaced)
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].rule, "attribute-misplaced")
+	assert.equal(findings[0].severity, "error")
+	assert.equal(findings[0].line, 1)
+	assert.match(findings[0].message, /struct Wrong/)
+	assert.deepEqual(analyze(parsed.enums, { ignore: ["attribute-misplaced"] }, parsed.misplaced), [])
+	const valid = parseContractErrorItems("#[contracterror]\nenum Right { A = 100 }", "right.rs")
+	assert.deepEqual(analyze(valid.enums, {}, valid.misplaced), [])
+})

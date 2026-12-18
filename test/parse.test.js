@@ -223,3 +223,20 @@ test("ignores malformed contracterror attributes with arguments and bounds missi
 		[["Real", 7]],
 	)
 })
+
+test("recognizes misplaced attributes without consuming later enums", async () => {
+	const { parseContractErrorItems } = await import("../src/parse.js")
+	const source = [
+		"#[contracterror]", "#[derive(Clone)]", "pub(crate) struct Wrong;",
+		"enum Unrelated { A = 1 }",
+		"#[soroban_sdk::contracterror]", "pub union Other { a: u32 }",
+		"#[contracterror]", "pub enum Right { A = 42 }",
+	].join("\n")
+	const parsed = parseContractErrorItems(source, "sample.rs")
+	assert.deepEqual(parsed.misplaced, [
+		{ kind: "struct", name: "Wrong", file: "sample.rs", line: 1 },
+		{ kind: "union", name: "Other", file: "sample.rs", line: 5 },
+	])
+	assert.deepEqual(parsed.enums.map((item) => item.name), ["Right"])
+	assert.deepEqual(parseContractErrors(source, "sample.rs"), parsed.enums)
+})
