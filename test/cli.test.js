@@ -434,3 +434,23 @@ test("--require-enums checks the combined scan and preserves JSON output", (t) =
 	assert.equal(mixed.status, 0, mixed.stderr)
 	assert.equal(mixed.stderr, "")
 })
+
+test("CLI --config rejects a JSON array and accepts a valid object", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-config-array-"))
+	t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+	const arrayConfig = join(dir, "array.config.json")
+	writeFileSync(arrayConfig, "[]")
+	const rejected = spawnSync(process.execPath, [cli, "--config", arrayConfig, cleanExample], {
+		encoding: "utf8",
+	})
+	assert.equal(rejected.status, 2)
+	assert.match(rejected.stderr, /The configuration must be a JSON object/)
+
+	const validConfig = join(dir, "valid.config.json")
+	writeFileSync(validConfig, "{}")
+	const accepted = spawnSync(process.execPath, [cli, "--config", validConfig, cleanExample], {
+		encoding: "utf8",
+	})
+	assert.equal(accepted.status, 0, accepted.stderr)
+})
