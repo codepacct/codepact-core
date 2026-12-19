@@ -126,7 +126,7 @@ The parser is lexical, not a full Rust front end, so that it can run anywhere.
 It recognises `#[contracterror]` and path-qualified attributes such as
 `#[soroban_sdk::contracterror]` (including whitespace inside the brackets),
 on enums with explicit decimal or hexadecimal
-discriminants, implicit discriminants, per-variant attributes such as `#[cfg]`,
+discriminants (including `u32`-suffixed literals), implicit discriminants, per-variant attributes such as `#[cfg]`,
 and trailing commas. It correctly ignores anything inside comments, string
 literals, raw strings and character literals.
 

@@ -240,3 +240,27 @@ test("recognizes misplaced attributes without consuming later enums", async () =
 	assert.deepEqual(parsed.enums.map((item) => item.name), ["Right"])
 	assert.deepEqual(parseContractErrors(source, "sample.rs"), parsed.enums)
 })
+
+test("resolves decimal and hexadecimal u32 suffixes in literals, constants and expressions", () => {
+	const source = [
+		"const BASE: u32 = 0x12Cu32;",
+		"const OFFSET: u32 = 2_u32;",
+		"#[contracterror]",
+		"enum E { Decimal = 300u32, Hex = 0x12Cu32, Underscore = 1_000_u32, UpperHex = 0XFFu32, Maximum = 0xFFFF_FFFFu32, Sum = BASE + OFFSET - 1u32 }",
+	].join("\n")
+	const variants = parseContractErrors(source)[0].variants
+	assert.deepEqual(variants.map(({ name, value }) => [name, value]), [
+		["Decimal", 300], ["Hex", 300], ["Underscore", 1000], ["UpperHex", 255], ["Maximum", 4294967295], ["Sum", 301],
+	])
+})
+
+test("keeps unsupported suffixes, overflow and malformed suffixed literals unresolved", () => {
+	const source = [
+		"#[contracterror]",
+		"enum E { OtherType = 300u64, UpperSuffix = 0x12CU32, Extra = 1u32oops, Overflow = 4294967296u32, HexOverflow = 0x100000000u32, SumOverflow = 4294967295u32 + 1u32 }",
+	].join("\n")
+	for (const variant of parseContractErrors(source)[0].variants) {
+		assert.equal(variant.value, null, variant.name)
+		assert.equal(variant.valueState, "unresolved", variant.name)
+	}
+})
