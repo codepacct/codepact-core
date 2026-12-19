@@ -240,3 +240,28 @@ test("recognizes misplaced attributes without consuming later enums", async () =
 	assert.deepEqual(parsed.enums.map((item) => item.name), ["Right"])
 	assert.deepEqual(parseContractErrors(source, "sample.rs"), parsed.enums)
 })
+
+test("parses BOM-prefixed files with unchanged line numbers and line 1 attributes", () => {
+	const body = [
+		"#[contracterror]",
+		"pub enum BomError {",
+		"    First = 1,",
+		"    Second = 2,",
+		"}",
+	].join("\n")
+
+	const withoutBom = parseContractErrors(body, "bom.rs")
+	const withBom = parseContractErrors(`\uFEFF${body}`, "bom.rs")
+
+	assert.equal(withBom.length, 1)
+	assert.equal(withBom[0].name, "BomError")
+	assert.equal(withBom[0].line, 1)
+	assert.deepEqual(
+		withBom[0].variants.map((v) => [v.name, v.value, v.line]),
+		[
+			["First", 1, 3],
+			["Second", 2, 4],
+		],
+	)
+	assert.deepEqual(withBom, withoutBom)
+})
