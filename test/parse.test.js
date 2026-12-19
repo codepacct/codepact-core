@@ -2,6 +2,8 @@ import test from "node:test"
 import assert from "node:assert/strict"
 
 import { parseContractErrors } from "../src/parse.js"
+import { blankComments } from "../src/comments.js"
+import { analyze } from "../src/analyze.js"
 
 test("reads variant names, explicit codes and hexadecimal codes", () => {
 	const source = [
@@ -43,6 +45,30 @@ test("ignores the attribute inside comments", () => {
 	].join("\n")
 
 	assert.deepEqual(parseContractErrors(source, "ghost.rs"), [])
+})
+
+test("ignores attributes inside nested block comments and preserves line numbers", () => {
+	const source = [
+		"/*",
+		" outer",
+		" /* nested",
+		"  #[contracterror]",
+		"  pub enum Ghost { A = 1 }",
+		" */",
+		"*/",
+		"#[contracterror]",
+		"pub enum RealError {",
+		"    Boom = 7,",
+		"}",
+	].join("\n")
+
+	const clean = blankComments(source)
+	assert.equal(clean.split("\n").length, source.split("\n").length)
+	assert.doesNotMatch(clean, /pub enum Ghost/)
+	assert.equal((clean.match(/contracterror/g) ?? []).length, 1)
+
+	const declarations = parseContractErrors(source, "nested.rs")
+	assert.deepEqual(declarations.map(({ name, line }) => [name, line]), [["RealError", 8]])
 })
 
 test("ignores the attribute inside string literals", () => {
@@ -122,6 +148,32 @@ test("preserves unknown, complex, ambiguous and overflowing expressions as unres
 	const source = ["const DUP: u32 = 1;", "const DUP: u32 = 2;", "#[contracterror]", "enum E {", " A = UNKNOWN, B = 1 << 4, C = DUP, D = 0 - 1, E = 4294967295 + 1, F,", "}"].join("\n")
 	const variants = parseContractErrors(source)[0].variants
 	assert.deepEqual(variants.map((v) => [v.name, v.value, v.valueState]), [["A", null, "unresolved"], ["B", null, "unresolved"], ["C", null, "unresolved"], ["D", null, "unresolved"], ["E", null, "unresolved"], ["F", null, undefined]])
+})
+
+test("marks duplicate const declarations ambiguous without checking unresolved variants", () => {
+	const source = [
+		"const DUP: u32 = 77;",
+		"const DUP: u32 = 78;",
+		"const ONE: u32 = 77;",
+		"#[contracterror]",
+		"enum Ambiguous { A = DUP }",
+		"#[contracterror]",
+		"enum Single { B = ONE }",
+		"#[contracterror]",
+		"enum Other { C = 77 }",
+	].join("\n")
+
+	const declarations = parseContractErrors(source)
+	const ambiguous = declarations.find(({ name }) => name === "Ambiguous").variants[0]
+	const single = declarations.find(({ name }) => name === "Single").variants[0]
+
+	assert.equal(ambiguous.value, null)
+	assert.equal(ambiguous.valueState, "unresolved")
+	assert.equal(single.value, 77)
+
+	const findings = analyze(declarations)
+	assert.deepEqual(findings.map(({ rule }) => rule), ["code-collision"])
+	assert.equal(findings.length, 1)
 })
 
 test("does not resolve constants from a different module scope or macro arguments", () => {
