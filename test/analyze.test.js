@@ -191,3 +191,15 @@ test("misplaced attributes produce suppressible error findings with locations", 
 	const valid = parseContractErrorItems("#[contracterror]\nenum Right { A = 100 }", "right.rs")
 	assert.deepEqual(analyze(valid.enums, {}, valid.misplaced), [])
 })
+
+test("reports empty contract error enums and respects ignore configuration", () => {
+	const enums = parseContractErrors("// leading comment\n#[contracterror]\nenum Empty { /* no variants */ }\n#[contracterror]\nenum Nonempty { A = 100 }", "errors.rs")
+	const findings = analyze(enums)
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].rule, "empty-enum")
+	assert.equal(findings[0].severity, "warning")
+	assert.equal(findings[0].file, "errors.rs")
+	assert.equal(findings[0].line, 2)
+	assert.match(findings[0].message, /Empty.*no variants/)
+	assert.deepEqual(analyze(enums, { ignore: ["empty-enum"] }), [])
+})
