@@ -99,6 +99,18 @@ test("an implicit discriminant is reported once per variant", () => {
 	assert.equal(findings[0].line, 3)
 })
 
+test("suffixed codes participate in duplicate, collision and range checks", () => {
+	const source = [
+		"#[contracterror]", "enum First { A = 300u32, B = 0x12Cu32, Outside = 450_u32 }",
+		"#[contracterror]", "enum Second { Collision = 300u32 }",
+	].join("\n")
+	const enums = parseContractErrors(source, "codes.rs")
+	const findings = analyze(enums, { ranges: { First: [300, 399] } })
+	for (const rule of ["duplicate-discriminant", "code-collision", "range-violation"]) {
+		assert.ok(findings.some((entry) => entry.rule === rule), rule)
+	}
+})
+
 test("a declared range is enforced", () => {
 	const enums = [
 		declaration("RouterError", "router.rs", [
@@ -190,16 +202,4 @@ test("misplaced attributes produce suppressible error findings with locations", 
 	assert.deepEqual(analyze(parsed.enums, { ignore: ["attribute-misplaced"] }, parsed.misplaced), [])
 	const valid = parseContractErrorItems("#[contracterror]\nenum Right { A = 100 }", "right.rs")
 	assert.deepEqual(analyze(valid.enums, {}, valid.misplaced), [])
-})
-
-test("suffixed codes participate in duplicate, collision and range checks", () => {
-	const source = [
-		"#[contracterror]", "enum First { A = 300u32, B = 0x12Cu32, Outside = 450_u32 }",
-		"#[contracterror]", "enum Second { Collision = 300u32 }",
-	].join("\n")
-	const enums = parseContractErrors(source, "codes.rs")
-	const findings = analyze(enums, { ranges: { First: [300, 399] } })
-	for (const rule of ["duplicate-discriminant", "code-collision", "range-violation"]) {
-		assert.ok(findings.some((entry) => entry.rule === rule), rule)
-	}
 })
