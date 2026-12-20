@@ -450,3 +450,20 @@ test("CLI reports misplaced attributes even when no enums are found", () => {
 		}
 	} finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test("CLI reports empty enums as warnings and accepts the ignore rule", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-empty-enum-"))
+	try {
+		writeFileSync(join(dir, "errors.rs"), "#[contracterror]\nenum Empty {}\n")
+		const config = join(dir, "config.json")
+		writeFileSync(config, JSON.stringify({ ignore: ["empty-enum"] }))
+		const regular = spawnSync(process.execPath, [cli, "--json", dir], { encoding: "utf8" })
+		assert.equal(regular.status, 0, regular.stderr)
+		assert.equal(JSON.parse(regular.stdout).findings[0].rule, "empty-enum")
+		const strict = spawnSync(process.execPath, [cli, "--strict", dir], { encoding: "utf8" })
+		assert.equal(strict.status, 1, strict.stderr)
+		const ignored = spawnSync(process.execPath, [cli, "--json", "--strict", "--config", config, dir], { encoding: "utf8" })
+		assert.equal(ignored.status, 0, ignored.stderr)
+		assert.deepEqual(JSON.parse(ignored.stdout).findings, [])
+	} finally { rmSync(dir, { recursive: true, force: true }) }
+})

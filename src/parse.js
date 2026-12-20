@@ -251,9 +251,13 @@ function buildScopes(source) {
 	return { ids, itemContext }
 }
 
+// Use the same literal grammar for constant declarations and expressions.
+const INTEGER_TOKEN = "(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*)(?:u32)?"
+const INTEGER_PATTERN = new RegExp(`^${INTEGER_TOKEN}$`)
+
 function integerLiteral(value) {
-	if (!/^(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*)$/.test(value)) return null
-	const number = Number(value.replace(/_/g, ""))
+	if (!INTEGER_PATTERN.test(value)) return null
+	const number = Number(value.replace(/u32$/, "").replace(/_/g, ""))
 	return Number.isInteger(number) && number >= 0 && number <= 0xffffffff ? number : null
 }
 
@@ -273,9 +277,8 @@ function findConstants(source, scopes) {
 	return result
 }
 
-function resolveExpression(expression, constants, enumName) {
-	const ident = "[A-Za-z_][A-Za-z0-9_]*"
-	const token = `(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*|(?:${ident}\\s*::\\s*)?${ident})`
+function resolveExpression(expression, constants) {
+	const token = `(?:${INTEGER_TOKEN}|[A-Za-z_][A-Za-z0-9_]*)`
 	if (!new RegExp(`^\\s*${token}(?:\\s*[+-]\\s*${token})*\\s*$`).test(expression)) return null
 	const parts = expression.match(new RegExp(`${token}|[+-]`, "g"))
 	const operand = (part) => {
