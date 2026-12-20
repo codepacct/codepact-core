@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, readdirSync, statSync, realpathSync } from "node:fs"
 import { join, relative, resolve, dirname, basename } from "node:path"
 
-import { parseContractErrors } from "../src/parse.js"
+import { parseContractErrorItems } from "../src/parse.js"
 import { analyze, summarize } from "../src/analyze.js"
 import { toText, toMarkdown, toGithubAnnotations } from "../src/report.js"
 import { createBaseline, compareBaseline } from "../src/baseline.js"
@@ -25,6 +25,7 @@ Options:
   --format <name>    Output format: text, json, markdown, or github.
   --out <file>       Write the report to a file instead of stdout.
   --config <file>    JSON config with "ranges" and/or "ignore" keys.
+  --require-enums    Fail if no #[contracterror] enums are found.
   --strict           Treat warnings as failures.
   --fail-on-unresolved  Treat unresolved discriminants as failures.
   --write-baseline <file>  Record current findings as accepted.
@@ -34,7 +35,7 @@ Options:
 
 Exit codes:
   0  no errors (and no warnings when --strict is set)
-  1  at least one finding failed the run
+  1  a finding failed the run or required enums were missing
   2  the tool could not run (bad arguments, unreadable file)
 `
 
@@ -54,6 +55,7 @@ function parseArguments(argv) {
 		out: null,
 		config: null,
 		strict: false,
+		requireEnums: false,
 		failOnUnresolved: false,
 		baseline: null,
 		writeBaseline: null,
@@ -84,6 +86,9 @@ function parseArguments(argv) {
 				options.format = validateFormat(value)
 				break
 			}
+			case "--require-enums":
+				options.requireEnums = true
+				break
 			case "--strict":
 				options.strict = true
 				break
@@ -101,6 +106,11 @@ function parseArguments(argv) {
 			case "--out":
 				options.out = argv[++i]
 				if (!options.out) throw new Error("--out requires a file path")
+				break
+			case "--":
+				// everything after -- is a path, even when it looks like a flag
+				for (const rest of argv.slice(i + 1)) options.paths.push(rest)
+				i = argv.length
 				break
 			case "--config":
 				options.config = argv[++i]
@@ -144,16 +154,24 @@ function parseArguments(argv) {
 	return options
 }
 
+function withPathError(operation, path, callback) {
+	try {
+		return callback()
+	} catch (error) {
+		throw new Error(`Unable to ${operation} "${path}": ${error.message}`, { cause: error })
+	}
+}
+
 function collectRustFiles(root) {
 	const found = []
 	const stack = [root]
 
 	while (stack.length > 0) {
 		const current = stack.pop()
-		const stats = statSync(current)
+		const stats = withPathError("inspect", current, () => statSync(current))
 
 		if (stats.isDirectory()) {
-			for (const entry of readdirSync(current)) {
+			for (const entry of withPathError("read directory", current, () => readdirSync(current))) {
 				if (SKIPPED_DIRECTORIES.has(entry)) continue
 				stack.push(join(current, entry))
 			}
@@ -186,21 +204,31 @@ function main() {
 	// while keeping the first-seen relative path for display.
 	const seenFiles = new Set()
 	const enums = []
+	const misplaced = []
 	for (const path of options.paths) {
 		for (const file of collectRustFiles(path)) {
-			const canonical = realpathSync(file)
+			const canonical = withPathError("resolve", file, () => realpathSync(file))
 			if (seenFiles.has(canonical)) continue
 			seenFiles.add(canonical)
-			const source = readFileSync(file, "utf8")
-			enums.push(...parseContractErrors(source, relative(process.cwd(), file) || file))
+			const source = withPathError("read", file, () => readFileSync(file, "utf8"))
+			const parsed = parseContractErrorItems(source, relative(process.cwd(), file) || file)
+			enums.push(...parsed.enums)
+			misplaced.push(...parsed.misplaced)
 		}
 	}
 
-	let findings = analyze(enums, config)
+	let findings = analyze(enums, config, misplaced)
 	let baselineStatus = null
 	if (options.writeBaseline) {
 		const baseline = createBaseline(findings)
-		writeFileSync(options.writeBaseline, JSON.stringify(baseline, null, 2) + "\n", { flag: "wx" })
+		try {
+			writeFileSync(options.writeBaseline, JSON.stringify(baseline, null, 2) + "\n", { flag: "wx" })
+		} catch (error) {
+			if (error.code === "EEXIST") {
+				throw new Error(`Baseline file "${options.writeBaseline}" already exists; remove it before writing a new baseline.`, { cause: error })
+			}
+			throw error
+		}
 		baselineStatus = { written: baseline.findings.length, accepted: 0, stale: [] }
 	} else if (options.baseline) {
 		const result = compareBaseline(findings, JSON.parse(readFileSync(options.baseline, "utf8")))
@@ -219,17 +247,25 @@ function main() {
 			const message = `Baseline: ${baselineStatus.accepted} accepted, ${baselineStatus.stale.length} stale` +
 				(baselineStatus.written === undefined ? "." : `; ${baselineStatus.written} recorded.`)
 			output += `\n\n${message}`
-			for (const identity of baselineStatus.stale) output += `\nStale: ${JSON.stringify(identity)}`
+			for (const identity of baselineStatus.stale) process.stderr.write(`Stale: ${JSON.stringify(identity)}\n`)
 		}
 	}
 
 	const annotations = emitGithub && findings.length > 0 ? toGithubAnnotations(findings) : ""
 	if (options.out) {
+		if (statSync(options.out, { throwIfNoEntry: false })?.isDirectory()) {
+			throw new Error(`--out requires a file path. "${options.out}" is a directory.`)
+		}
 		writeFileSync(options.out, `${output}\n`)
 		if (annotations) process.stdout.write(`${annotations}\n`)
 	} else {
 		const rendered = annotations ? `${output}\n\n${annotations}` : output
 		process.stdout.write(`${rendered}\n`)
+	}
+
+	if (options.requireEnums && enums.length === 0) {
+		console.error(`No #[contracterror] enums found in ${options.paths.join(", ")}`)
+		return 1
 	}
 
 	const unresolved = enums.reduce(

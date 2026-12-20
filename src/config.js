@@ -14,6 +14,7 @@ export const KNOWN_RULES = RULES.map((rule) => rule.id)
 export const MAX_CODE = 0xffffffff
 
 const ALLOWED_KEYS = new Set(["$schema", "ranges", "ignore"])
+const IDENTIFIER_REGEX = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /**
  * Validate a parsed configuration object.
@@ -79,8 +80,8 @@ function validateRanges(ranges) {
 	const errors = []
 
 	for (const [name, block] of Object.entries(ranges)) {
-		if (name.trim() === "") {
-			errors.push('Every key in "ranges" must be a non-empty enum name.')
+		if (!IDENTIFIER_REGEX.test(name)) {
+			errors.push(`"${name}" is not a valid Rust identifier.`)
 			continue
 		}
 		if (!Array.isArray(block) || block.length !== 2) {

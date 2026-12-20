@@ -32,16 +32,26 @@ test("flags a repeated code inside one enum", () => {
 	assert.match(findings[0].message, /E0081/)
 })
 
-test("flags the same code defined by two different enums", () => {
+test("points a cross-enum collision to the variant that defines the shared code", () => {
 	const findings = analyze([
 		declaration("RouterError", "router.rs", [["PairNotFound", 300]]),
-		declaration("FactoryError", "factory.rs", [["NotInitialized", 300]]),
+		declaration("FactoryError", "factory.rs", [["OtherError", 200], ["NotInitialized", 300]]),
 	])
 
-	assert.deepEqual(
-		findings.map((finding) => finding.rule),
-		["code-collision"],
-	)
+	assert.equal(findings.length, 1)
+	assert.deepEqual(findings[0], {
+		rule: "code-collision",
+		identity: [
+			"code-collision",
+			JSON.stringify(["factory.rs", "FactoryError", [["300", ["NotInitialized"]]]]),
+			JSON.stringify(["router.rs", "RouterError", [["300", ["PairNotFound"]]]]),
+		],
+		severity: "error",
+		file: "factory.rs",
+		line: 3,
+		message: "RouterError (router.rs) and FactoryError (factory.rs) both define code 300. " +
+			"A caller that only sees the numeric code cannot tell which contract rejected the call.",
+	})
 })
 
 test("overlapping ranges without a shared code are a warning, not an error", () => {
@@ -87,6 +97,18 @@ test("an implicit discriminant is reported once per variant", () => {
 	assert.equal(findings.length, 1)
 	assert.equal(findings[0].rule, "implicit-discriminant")
 	assert.equal(findings[0].line, 3)
+})
+
+test("suffixed codes participate in duplicate, collision and range checks", () => {
+	const source = [
+		"#[contracterror]", "enum First { A = 300u32, B = 0x12Cu32, Outside = 450_u32 }",
+		"#[contracterror]", "enum Second { Collision = 300u32 }",
+	].join("\n")
+	const enums = parseContractErrors(source, "codes.rs")
+	const findings = analyze(enums, { ranges: { First: [300, 399] } })
+	for (const rule of ["duplicate-discriminant", "code-collision", "range-violation"]) {
+		assert.ok(findings.some((entry) => entry.rule === rule), rule)
+	}
 })
 
 test("a declared range is enforced", () => {
@@ -166,4 +188,30 @@ test("CLI finds collisions involving constants", async () => {
 		assert.equal(result.status, 1, result.stderr)
 		assert.ok(JSON.parse(result.stdout).findings.some((finding) => finding.rule === "code-collision"))
 	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("misplaced attributes produce suppressible error findings with locations", async () => {
+	const { parseContractErrorItems } = await import("../src/parse.js")
+	const parsed = parseContractErrorItems("#[contracterror]\npub struct Wrong;\n", "wrong.rs")
+	const findings = analyze(parsed.enums, {}, parsed.misplaced)
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].rule, "attribute-misplaced")
+	assert.equal(findings[0].severity, "error")
+	assert.equal(findings[0].line, 1)
+	assert.match(findings[0].message, /struct Wrong/)
+	assert.deepEqual(analyze(parsed.enums, { ignore: ["attribute-misplaced"] }, parsed.misplaced), [])
+	const valid = parseContractErrorItems("#[contracterror]\nenum Right { A = 100 }", "right.rs")
+	assert.deepEqual(analyze(valid.enums, {}, valid.misplaced), [])
+})
+
+test("reports empty contract error enums and respects ignore configuration", () => {
+	const enums = parseContractErrors("// leading comment\n#[contracterror]\nenum Empty { /* no variants */ }\n#[contracterror]\nenum Nonempty { A = 100 }", "errors.rs")
+	const findings = analyze(enums)
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].rule, "empty-enum")
+	assert.equal(findings[0].severity, "warning")
+	assert.equal(findings[0].file, "errors.rs")
+	assert.equal(findings[0].line, 2)
+	assert.match(findings[0].message, /Empty.*no variants/)
+	assert.deepEqual(analyze(enums, { ignore: ["empty-enum"] }), [])
 })

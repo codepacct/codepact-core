@@ -79,7 +79,10 @@ test("baseline files cannot be overwritten, including via aliases and hard links
 	const { dir, run } = fixture(t)
 	assert.equal(run("--write-baseline", "b.json").status, 0)
 	const original = readFileSync(join(dir, "b.json"), "utf8")
-	assert.equal(run("--write-baseline", "b.json").status, 2)
+	const overwrite = run("--write-baseline", "b.json")
+	assert.equal(overwrite.status, 2)
+	assert.match(overwrite.stderr, /b\.json.*already exists/i)
+	assert.match(overwrite.stderr, /remove it/i)
 	assert.equal(run("--baseline", "b.json", "--out", "./b.json").status, 2)
 	if (tryLink(() => linkSync(join(dir, "b.json"), join(dir, "alias.json")))) {
 		assert.equal(run("--baseline", "b.json", "--out", "alias.json").status, 2)
@@ -121,4 +124,23 @@ test("baseline tracks resolved constants in qualified enums without hiding chang
 	assert.equal(r.status, 1)
 	assert.equal(JSON.parse(r.stdout).findings[0].rule, "duplicate-discriminant")
 	assert.equal(JSON.parse(r.stdout).baseline.stale.length, 1)
+})
+
+test("stale baseline entries go to stderr in text mode while stdout keeps the summary count", (t) => {
+	const { dir, run } = fixture(t)
+	assert.equal(run("--write-baseline", "b.json").status, 0)
+	writeFileSync(join(dir, "input.rs"), source.replace("Y = 100", "Y = 101"))
+
+	const textRun = run("--baseline", "b.json")
+	assert.equal(textRun.status, 1)
+	assert.match(textRun.stdout, /Baseline: 1 accepted, 2 stale\./)
+	assert.doesNotMatch(textRun.stdout, /^Stale:/m)
+	const staleLines = textRun.stderr.trim().split("\n")
+	assert.equal(staleLines.length, 2)
+	for (const line of staleLines) assert.match(line, /^Stale: \[/)
+
+	const jsonRun = run("--baseline", "b.json", "--json")
+	assert.equal(jsonRun.status, 1)
+	assert.equal(jsonRun.stderr, "")
+	assert.equal(JSON.parse(jsonRun.stdout).baseline.stale.length, 2)
 })

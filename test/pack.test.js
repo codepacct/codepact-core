@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { execFileSync, spawnSync } from "node:child_process"
@@ -41,5 +41,69 @@ test("packed tarball includes every tracked source, binary, and metadata file", 
 		assert.deepEqual(missing, [], `Files missing from packed tarball: ${missing.join(", ")}`)
 	} finally {
 		rmSync(cacheDir, { recursive: true, force: true })
+	}
+})
+
+test("documented ESM API works from an installed package", () => {
+	const tempDir = mkdtempSync(join(tmpdir(), "codepact-library-consumer-"))
+	const consumerDir = join(tempDir, "consumer")
+	const npmEnv = {
+		...process.env,
+		npm_config_cache: join(tempDir, "npm-cache"),
+		npm_config_offline: "true",
+	}
+	try {
+		const pack = spawnSync(npmCommand, ["pack", "--json", "--pack-destination", tempDir], {
+			cwd: root,
+			encoding: "utf8",
+			shell: process.platform === "win32",
+			env: npmEnv,
+		})
+		assert.equal(pack.status, 0, pack.stderr)
+		const [{ filename }] = JSON.parse(pack.stdout)
+
+		mkdirSync(consumerDir)
+		writeFileSync(join(consumerDir, "package.json"), JSON.stringify({ private: true, type: "module" }))
+		const install = spawnSync(
+			npmCommand,
+			[
+				"install", "--offline", "--ignore-scripts", "--no-audit", "--no-fund",
+				"--no-package-lock", "--no-save", join(tempDir, filename),
+			],
+			{
+				cwd: consumerDir,
+				encoding: "utf8",
+				shell: process.platform === "win32",
+				env: npmEnv,
+			},
+		)
+		assert.equal(install.status, 0, install.stderr)
+		const installedPackage = JSON.parse(
+			readFileSync(join(consumerDir, "node_modules", "@codepact", "core", "package.json"), "utf8"),
+		)
+		assert.ok(installedPackage.exports, "installed package must define an exports map")
+
+		const consumerScript = join(consumerDir, "consumer.mjs")
+		writeFileSync(consumerScript, `
+import assert from "node:assert/strict"
+import { parseContractErrors, analyze, toMarkdown, createBaseline, compareBaseline } from "@codepact/core"
+
+const source = "#[contracterror]\\npub enum RouterError { Missing = 200, Duplicate = 200 }"
+const enums = parseContractErrors(source, "router.rs")
+assert.equal(enums.length, 1)
+const findings = analyze(enums)
+assert.deepEqual(findings.map((finding) => finding.rule), ["duplicate-discriminant"])
+assert.match(toMarkdown(enums, findings), /duplicate-discriminant/)
+const baseline = createBaseline(findings)
+assert.equal(compareBaseline(findings, baseline).accepted, 1)
+`)
+
+		const result = spawnSync(process.execPath, [consumerScript], {
+			cwd: consumerDir,
+			encoding: "utf8",
+		})
+		assert.equal(result.status, 0, result.stderr)
+	} finally {
+		rmSync(tempDir, { recursive: true, force: true })
 	}
 })

@@ -1,6 +1,21 @@
-* text=auto eol=lf
-*.rs text eol=lf
-*.js text eol=lf
-*.json text eol=lf
-*.md text eol=lf
-*.svg text eol=lf
+# GitHub Linguist language overrides
+# See: https://github.com/github-linguist/linguist/blob/main/docs/overrides.md
+
+# TypeScript definitions
+*.d.ts linguist-language=TypeScript
+
+# Documentation
+*.md linguist-language=Markdown
+
+# Scripts
+*.sh linguist-language=Shell
+*.py linguist-language=Python
+
+# Configuration files
+*.json linguist-language=JSON
+*.yaml linguist-language=YAML
+*.yml linguist-language=YAML
+
+# Source files
+*.js linguist-language=JavaScript
+*.mjs linguist-language=JavaScript

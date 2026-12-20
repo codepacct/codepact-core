@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -66,6 +66,21 @@ test("CLI scans clean and broken example fixtures with expected exit codes and f
 	}
 })
 
+test("CLI requires --out to name a file", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-out-"))
+	t.after(() => rmSync(dir, { recursive: true, force: true }))
+
+	const directory = spawnSync(process.execPath, [cli, "--out", dir, cleanExample], { encoding: "utf8" })
+	assert.equal(directory.status, 2, directory.stderr)
+	assert.ok(directory.stderr.includes(dir), directory.stderr)
+	assert.match(directory.stderr, /--out requires a file path/)
+
+	const path = join(dir, "report.json")
+	const file = spawnSync(process.execPath, [cli, "--json", "--out", path, cleanExample], { encoding: "utf8" })
+	assert.equal(file.status, 0, file.stderr)
+	assert.ok(JSON.parse(readFileSync(path, "utf8")).enums.length > 0)
+})
+
 test("CLI handles warning-only workspaces differently with and without --strict", () => {
 	const dir = mkdtempSync(join(tmpdir(), "codepact-strict-"))
 	try {
@@ -128,6 +143,37 @@ test("CLI exits 2 on bad arguments, unreadable paths, and malformed config files
 	}
 })
 
+test("CLI treats everything after -- as a path", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-ddash-"))
+	try {
+		const dashed = join(dir, "--clean")
+		mkdirSync(dashed)
+		writeFileSync(
+			join(dashed, "errors.rs"),
+			[
+				"#[contracterror]",
+				"#[derive(Copy, Clone, Debug, Eq, PartialEq)]",
+				"#[repr(u32)]",
+				"pub enum DashedError {",
+				"    Missing = 700,",
+				"    Duplicated = 700,",
+				"}",
+				"",
+			].join("\n"),
+		)
+
+		const scanned = spawnSync(process.execPath, [cli, "--", join(dir, "--clean")], { encoding: "utf8" })
+		assert.equal(scanned.status, 1, "a collision inside the dashed directory is reported")
+		assert.match(scanned.stdout, /Duplicated/, "the dashed directory is scanned")
+
+		const unknown = spawnSync(process.execPath, [cli, "--not-a-flag", "--", dashed], { encoding: "utf8" })
+		assert.equal(unknown.status, 2, "a flag before -- is still an error")
+		assert.match(unknown.stderr, /Unknown option/)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
 test("CLI scans qualified attributes and detects collisions", () => {
 	const dir = mkdtempSync(join(tmpdir(), "codepact-"))
 	try {
@@ -146,7 +192,9 @@ test("CLI scans qualified attributes and detects collisions", () => {
 })
 
 test("CLI deduplicates repeated, overlapping, and symlinked scan paths", () => {
-	const dir = mkdtempSync(join(tmpdir(), "codepact-dedupe-"))
+	// On macOS, tmpdir() can use /var while cwd resolves through /private/var.
+	// Use one spelling for both absolute scan paths and the spawned cwd.
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "codepact-dedupe-")))
 	try {
 		const contracts = join(dir, "contracts")
 		mkdirSync(contracts)
@@ -169,6 +217,29 @@ test("CLI deduplicates repeated, overlapping, and symlinked scan paths", () => {
 		assert.equal(report.enums.length, 1)
 		assert.equal(report.enums[0].file.replaceAll("\\", "/"), "contracts/token.rs")
 		assert.deepEqual(report.findings, [])
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI reports unreadable Rust paths without printing a partial report", (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-unreadable-"))
+	try {
+		writeFileSync(
+			join(dir, "readable.rs"),
+			["#[contracterror]", "pub enum ReadableError { Ok = 100 }"].join("\n"),
+		)
+		const unreadableFile = join(dir, "unreadable.rs")
+		if (!trySymlink(join(dir, "missing-target.rs"), unreadableFile, "file")) {
+			t.skip("symlink creation is not permitted")
+			return
+		}
+
+		const result = spawnSync(process.execPath, [cli, "--json", dir], { encoding: "utf8" })
+		assert.equal(result.status, 2)
+		assert.equal(result.stdout, "")
+		assert.match(result.stderr, /unreadable\.rs/)
+		assert.match(result.stderr, /ENOENT/)
 	} finally {
 		rmSync(dir, { recursive: true, force: true })
 	}
@@ -397,4 +468,56 @@ test("CLI --fail-on-unresolved fails only when discriminants cannot be resolved"
 	} finally {
 		rmSync(dir, { recursive: true, force: true })
 	}
+})
+
+test("--require-enums checks the combined scan and preserves JSON output", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "codepact-empty-"))
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const file = join(root, "empty.rs")
+	writeFileSync(file, "")
+	const scan = (...args) => spawnSync(process.execPath, [cli, "--json", ...args], { encoding: "utf8" })
+
+	const normal = scan(root, file)
+	assert.equal(normal.status, 0, normal.stderr)
+	assert.deepEqual(JSON.parse(normal.stdout).enums, [])
+
+	const required = scan("--require-enums", root, file)
+	assert.equal(required.status, 1, required.stderr)
+	assert.ok(required.stderr.includes(root + ", " + file))
+	assert.equal(required.stdout, normal.stdout)
+
+	const mixed = scan("--require-enums", root, cleanExample)
+	assert.equal(mixed.status, 0, mixed.stderr)
+	assert.equal(mixed.stderr, "")
+})
+
+test("CLI reports misplaced attributes even when no enums are found", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-misplaced-"))
+	try {
+		const file = join(dir, "wrong.rs")
+		writeFileSync(file, "#[contracterror]\nstruct Wrong;\nenum Unrelated { A = 1 }\n")
+		for (const args of [[], ["--markdown"], ["--json"]]) {
+			const result = spawnSync(process.execPath, [cli, ...args, file], { encoding: "utf8" })
+			assert.equal(result.status, 1, result.stderr)
+			assert.match(result.stdout, /attribute-misplaced/)
+			assert.match(result.stdout, /struct Wrong/)
+		}
+	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("CLI reports empty enums as warnings and accepts the ignore rule", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-empty-enum-"))
+	try {
+		writeFileSync(join(dir, "errors.rs"), "#[contracterror]\nenum Empty {}\n")
+		const config = join(dir, "config.json")
+		writeFileSync(config, JSON.stringify({ ignore: ["empty-enum"] }))
+		const regular = spawnSync(process.execPath, [cli, "--json", dir], { encoding: "utf8" })
+		assert.equal(regular.status, 0, regular.stderr)
+		assert.equal(JSON.parse(regular.stdout).findings[0].rule, "empty-enum")
+		const strict = spawnSync(process.execPath, [cli, "--strict", dir], { encoding: "utf8" })
+		assert.equal(strict.status, 1, strict.stderr)
+		const ignored = spawnSync(process.execPath, [cli, "--json", "--strict", "--config", config, dir], { encoding: "utf8" })
+		assert.equal(ignored.status, 0, ignored.stderr)
+		assert.deepEqual(JSON.parse(ignored.stdout).findings, [])
+	} finally { rmSync(dir, { recursive: true, force: true }) }
 })

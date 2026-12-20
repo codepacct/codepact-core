@@ -165,3 +165,102 @@ test("resolves constants in a qualified contracterror enum", () => {
 	const source = "const BASE: u32 = 200;\n#[soroban_sdk::contracterror]\nenum E { A = BASE, B = BASE + 1 }"
 	assert.deepEqual(parseContractErrors(source)[0].variants.map((v) => v.value), [200, 201])
 })
+
+test("recognizes contracterror attributes with arguments", () => {
+	const source = [
+		"#[contracterror(export = false)]",
+		"pub enum First { A = 1 }",
+		"#[soroban_sdk::contracterror(export = false)]",
+		"pub enum Second { B = 2 }",
+		"#[contracterror()]",
+		"pub enum Third { C = 3 }",
+		"#[ contracterror ( export = false ) ]",
+		"pub enum Fourth { D = 4 }",
+	].join("\n")
+
+	assert.deepEqual(
+		parseContractErrors(source).map(({ name, line, variants }) => [name, line, variants.map((v) => [v.name, v.value])]),
+		[
+			["First", 1, [["A", 1]]],
+			["Second", 3, [["B", 2]]],
+			["Third", 5, [["C", 3]]],
+			["Fourth", 7, [["D", 4]]],
+		],
+	)
+})
+
+test("handles nested parentheses and commas inside contracterror arguments", () => {
+	const source = [
+		"#[contracterror(export = false, meta(a, b(c, d)), flag)]",
+		"pub enum Nested { A = 1 }",
+		"#[soroban_sdk::contracterror(wrapper(enum), mode = (1, 2))]",
+		"pub enum WithKeywordInArgs { B = 2 }",
+	].join("\n")
+
+	assert.deepEqual(
+		parseContractErrors(source).map(({ name, line, variants }) => [name, line, variants.map((v) => [v.name, v.value])]),
+		[
+			["Nested", 1, [["A", 1]]],
+			["WithKeywordInArgs", 3, [["B", 2]]],
+		],
+	)
+})
+
+test("ignores malformed contracterror attributes with arguments and bounds missing enums", () => {
+	const source = [
+		"#[contracterror_extra(export = false)]",
+		"pub enum NotAnError { A = 1 }",
+		"#[contracterror(export = false) trailing]",
+		"pub enum AlsoNotAnError { B = 2 }",
+		"#[contracterror]",
+		"struct NotAnEnum;",
+		"#[contracterror(export = false)]",
+		"pub enum Real { C = 3 }",
+	].join("\n")
+
+	assert.deepEqual(
+		parseContractErrors(source).map(({ name, line }) => [name, line]),
+		[["Real", 7]],
+	)
+})
+
+test("recognizes misplaced attributes without consuming later enums", async () => {
+	const { parseContractErrorItems } = await import("../src/parse.js")
+	const source = [
+		"#[contracterror]", "#[derive(Clone)]", "pub(crate) struct Wrong;",
+		"enum Unrelated { A = 1 }",
+		"#[soroban_sdk::contracterror]", "pub union Other { a: u32 }",
+		"#[contracterror]", "pub enum Right { A = 42 }",
+	].join("\n")
+	const parsed = parseContractErrorItems(source, "sample.rs")
+	assert.deepEqual(parsed.misplaced, [
+		{ kind: "struct", name: "Wrong", file: "sample.rs", line: 1 },
+		{ kind: "union", name: "Other", file: "sample.rs", line: 5 },
+	])
+	assert.deepEqual(parsed.enums.map((item) => item.name), ["Right"])
+	assert.deepEqual(parseContractErrors(source, "sample.rs"), parsed.enums)
+})
+
+test("resolves decimal and hexadecimal u32 suffixes in literals, constants and expressions", () => {
+	const source = [
+		"const BASE: u32 = 0x12Cu32;",
+		"const OFFSET: u32 = 2_u32;",
+		"#[contracterror]",
+		"enum E { Decimal = 300u32, Hex = 0x12Cu32, Underscore = 1_000_u32, UpperHex = 0XFFu32, Maximum = 0xFFFF_FFFFu32, Sum = BASE + OFFSET - 1u32 }",
+	].join("\n")
+	const variants = parseContractErrors(source)[0].variants
+	assert.deepEqual(variants.map(({ name, value }) => [name, value]), [
+		["Decimal", 300], ["Hex", 300], ["Underscore", 1000], ["UpperHex", 255], ["Maximum", 4294967295], ["Sum", 301],
+	])
+})
+
+test("keeps unsupported suffixes, overflow and malformed suffixed literals unresolved", () => {
+	const source = [
+		"#[contracterror]",
+		"enum E { OtherType = 300u64, UpperSuffix = 0x12CU32, Extra = 1u32oops, Overflow = 4294967296u32, HexOverflow = 0x100000000u32, SumOverflow = 4294967295u32 + 1u32 }",
+	].join("\n")
+	for (const variant of parseContractErrors(source)[0].variants) {
+		assert.equal(variant.value, null, variant.name)
+		assert.equal(variant.valueState, "unresolved", variant.name)
+	}
+})

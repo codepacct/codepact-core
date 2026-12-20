@@ -75,13 +75,22 @@ node bin/codepact.js contracts/ --fail-on-unresolved
 
 # Print the version
 node bin/codepact.js --version
+
+# Scan a directory whose name begins with a hyphen
+node bin/codepact.js -- --generated
 ```
+
+Everything after `--` is a path, even when it starts with `-`. An unknown
+option before `--` still exits `2`.
 
 In GitHub Actions (`GITHUB_ACTIONS=true`), Codepact automatically emits
 `::error` and `::warning` workflow commands alongside the text report unless
 `--json`, `--markdown`, or another `--format` is specified.
 
 Exit codes: `0` clean, `1` findings failed the run, `2` the tool could not run.
+
+See [`docs/CLI.md`](docs/CLI.md) for the full list of flags, defaults, exit
+codes, and examples.
 
 ### Configuration
 
@@ -123,7 +132,7 @@ The parser is lexical, not a full Rust front end, so that it can run anywhere.
 It recognises `#[contracterror]` and path-qualified attributes such as
 `#[soroban_sdk::contracterror]` (including whitespace inside the brackets),
 on enums with explicit decimal or hexadecimal
-discriminants, implicit discriminants, per-variant attributes such as `#[cfg]`,
+discriminants (including `u32`-suffixed literals), implicit discriminants, per-variant attributes such as `#[cfg]`,
 and trailing commas. It correctly ignores anything inside comments, string
 literals, raw strings and character literals.
 

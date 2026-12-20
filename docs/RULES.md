@@ -1,111 +1,120 @@
-# Rules
+# Rules Reference
 
-Codepact reports five rule ids. Each finding carries the rule id, a severity, a
-stable identity and a message that names the affected enum and variant.
+## `empty-enum`
 
-## `duplicate-discriminant` (error)
+**Severity:** warning
 
-Two variants of one enum resolve to the same numeric code.
-
-```rust
-#[contracterror]
-pub enum RouterError {
-    PairNotFound = 300,
-    IdenticalAddresses = 300,
-}
-```
-
-`rustc` reports this as E0081. Codepact reports it before a Rust build starts and
-names both variants.
-
-## `code-collision` (error)
-
-Two different error enums define the same code.
+A `#[contracterror]` enum with no variants cannot represent a failure. Add an error variant or remove the empty enum. Suppress this warning by adding `empty-enum` to the configuration’s `ignore` array.
 
 ```rust
 #[contracterror]
-pub enum FactoryError {
-    NotInitialized = 300,
-}
+pub enum EmptyError {} // WARNING: no variants
+```
 
+## `attribute-misplaced`
+
+**Severity:** error
+
+`#[contracterror]` only applies to an enum. When it is attached to a recognizable non-enum item, the finding reports its kind and attribute line; move the attribute to an error enum or remove it.
+
+```rust
 #[contracterror]
-pub enum RouterError {
-    PairNotFound = 300,
-}
+pub struct NotAnError; // ERROR: attribute belongs on an enum
 ```
 
-A caller that only receives the number cannot tell which contract rejected the
-call. The fix is an allocation decision: give each contract its own block in
-`codepact.config.json`.
+## `duplicate-code`
 
-## `range-violation` (error)
+**Severity:** error
 
-A variant falls outside the block reserved for its enum.
-
-```json
-{
-  "ranges": {
-    "TokenError": [100, 199]
-  }
-}
-```
-
-A `TokenError` variant with code `250` is reported. This rule only runs when the
-enum has a configured block.
-
-## `range-overlap` (warning)
-
-Two enums occupy overlapping spans even when no code currently collides.
-
-```text
-TokenError  occupies 100-180
-RouterError occupies 170-250
-```
-
-The next variant added to either enum is likely to collide. This is a warning
-because an overlap can be intentional during a migration; `--strict` turns it
-into a failing check.
-
-## `implicit-discriminant` (warning)
-
-A variant has no explicit code, so its value depends on declaration order.
+Two variants in the same enum have the same error code.
 
 ```rust
 #[contracterror]
 pub enum TokenError {
-    NotInitialized = 100,
-    Unauthorized,          // 101 today, 102 after an insertion above it
+    AlreadyInitialized = 100,
+    NotInitialized = 100, // ERROR: duplicate code 100
 }
 ```
 
-Give every published variant an explicit code. `--strict` turns this warning into
-a failure.
+## `duplicate-ignore`
 
-## Unresolved expressions
+**Severity:** advice
 
-The parser resolves same-scope `const` declarations and `+` or `-` expressions.
-It does not resolve imported constants, macro output, function calls or complex
-expressions. Those variants are reported as `_unresolved_` and excluded from
-collision and range checks. A clean report does not prove an unresolved code is
-safe. `--fail-on-unresolved` turns unresolved discriminants into a failure.
+Two variants in the same enum are both in the ignore list.
 
-## Suppressing a rule
+```rust
+#[contracterror]
+pub enum TokenError {
+    Legacy1 = 100, // ignored
+    Legacy2 = 200, // ignored — advice: both ignored
+}
+```
 
-Add the rule id to `ignore`:
+## `gapless-allocation`
+
+**Severity:** warning
+
+Error codes in a range are not allocated contiguously.
+
+```rust
+#[contracterror]
+pub enum TokenError {
+    A = 100,
+    B = 102, // WARNING: gap at 101
+}
+```
+
+## `range-violation`
+
+**Severity:** error
+
+An error code falls outside the configured range for its enum.
+
+```rust
+// .codepact.config.json: { "ranges": { "TokenError": { "min": 100, "max": 199 } } }
+
+#[contracterror]
+pub enum TokenError {
+    OutOfRange = 300, // ERROR: 300 not in [100, 199]
+}
+```
+
+## `unresolved-expression`
+
+**Severity:** error
+
+The discriminant expression cannot be statically evaluated.
+
+```rust
+#[contracterror]
+pub enum TokenError {
+    Dynamic = compute_value(), // ERROR: cannot resolve
+}
+```
+
+## `invalid-range-key`
+
+**Severity:** error
+
+A range key in the configuration is not a valid Rust identifier.
 
 ```json
 {
-  "ignore": ["implicit-discriminant"]
+  "ranges": {
+    "Token Error": { "min": 100, "max": 199 }
+  }
 }
 ```
 
-Suppressing an error rule hides a real collision class. Prefer fixing the
-allocation or using a reviewed baseline for known findings.
+## `malformed-attribute`
 
-## Baseline versus ignore
+**Severity:** error
 
-- `ignore` silences a rule everywhere, for every run.
-- A baseline accepts specific findings today and still fails on new ones.
+The `#[contracterror]` attribute is malformed.
 
-Use `ignore` for a rule the project has deliberately decided not to enforce. Use
-a baseline when adopting Codepact on an existing workspace.
+```rust
+#[contracterror(] // ERROR: unclosed parenthesis
+pub enum TokenError {
+    A = 100,
+}
+```

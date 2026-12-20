@@ -73,3 +73,22 @@ test("reports the file name for missing and malformed files", () => {
 		rmSync(dir, { recursive: true, force: true })
 	}
 })
+
+test("rejects ranges keys that are not Rust identifiers (spaces, semicolon)", () => {
+	const errors = validateConfig({ ranges: { "Token Error": [100, 199], "TokenError;": [200, 299] } })
+	assert.equal(errors.length, 2)
+	assert.match(errors[0], /"Token Error" is not a valid Rust identifier/)
+	assert.match(errors[1], /"TokenError;" is not a valid Rust identifier/)
+})
+
+test("rejects ranges keys that start with a digit", () => {
+	const errors = validateConfig({ ranges: { "1Token": [100, 199] } })
+	assert.equal(errors.length, 1)
+	assert.match(errors[0], /"1Token" is not a valid Rust identifier/)
+})
+
+test("accepts valid Rust identifiers (including leading underscore and digits inside)", () => {
+	const errors = validateConfig({ ranges: { TokenError: [100, 199], _Internal2: [200, 299] } })
+	assert.deepEqual(errors, [])
+})
+

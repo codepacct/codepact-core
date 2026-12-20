@@ -5,8 +5,12 @@
   "type": "module",
   "license": "MIT",
   "main": "src/index.js",
+  "types": "src/index.d.ts",
   "exports": {
-    ".": "./src/index.js"
+    ".": {
+      "types": "./src/index.d.ts",
+      "import": "./src/index.js"
+    }
   },
   "bin": {
     "codepact": "bin/codepact.js"
@@ -27,6 +31,8 @@
   },
   "scripts": {
     "test": "node --test test/parse.test.js test/analyze.test.js test/report.test.js test/config.test.js test/cli.test.js test/baseline.test.js test/pack.test.js",
+    "lint": "python scripts/ci_checks.py",
+    "security": "npm audit --audit-level=high",
     "check:clean": "node bin/codepact.js examples/clean --strict",
     "check:broken": "node bin/codepact.js examples/broken"
   },
