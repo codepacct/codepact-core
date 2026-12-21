@@ -27,6 +27,11 @@ export const RULES = [
 		summary: "The contracterror attribute is attached to a non-enum item.",
 	},
 	{
+		id: "code-out-of-range",
+		severity: "error",
+		summary: "A discriminant cannot cross the Soroban u32 host boundary.",
+	},
+	{
 		id: "duplicate-discriminant",
 		severity: "error",
 		summary: "Two variants of the same enum are assigned the same numeric code.",
@@ -102,6 +107,18 @@ export function analyze(enums, config = {}, misplaced = []) {
 						`${declaration.name}::${variant.name} has no explicit discriminant. ` +
 						"Its numeric code depends on declaration order, so inserting a variant " +
 						"above it silently changes the code every client already depends on.",
+				})
+				continue
+			}
+
+			if (variant.value < 0 || variant.value > 0xffffffff) {
+				report({
+					rule: "code-out-of-range",
+					severity: "error",
+					file: declaration.file,
+					line: variant.line,
+					identity: ["code-out-of-range", declaration.file, declaration.name, variant.name, String(variant.value)],
+					message: `${declaration.name}::${variant.name} = ${variant.value} is outside the u32 range 0-4294967295.`,
 				})
 				continue
 			}

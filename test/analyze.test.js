@@ -215,3 +215,30 @@ test("reports empty contract error enums and respects ignore configuration", () 
 	assert.match(findings[0].message, /Empty.*no variants/)
 	assert.deepEqual(analyze(enums, { ignore: ["empty-enum"] }), [])
 })
+
+
+test("reports negative and above-u32 discriminants with their variant and line", () => {
+	const enums = parseContractErrors([
+		"#[contracterror]",
+		"enum HostError {",
+		"    Max = 4294967295,",
+		"    TooLarge = 4294967296,",
+		"    Negative = -1,",
+		"}",
+	].join("\n"), "host.rs")
+	const findings = analyze(enums).filter((finding) => finding.rule === "code-out-of-range")
+	assert.deepEqual(findings.map(({ rule, file, line, message }) => ({ rule, file, line, message })), [
+		{
+			rule: "code-out-of-range",
+			file: "host.rs",
+			line: 4,
+			message: "HostError::TooLarge = 4294967296 is outside the u32 range 0-4294967295.",
+		},
+		{
+			rule: "code-out-of-range",
+			file: "host.rs",
+			line: 5,
+			message: "HostError::Negative = -1 is outside the u32 range 0-4294967295.",
+		},
+	])
+})

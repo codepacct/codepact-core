@@ -118,10 +118,10 @@ test("resolves same-scope constants and simple arithmetic", () => {
 	assert.deepEqual(parseContractErrors(source)[0].variants.map(({name, value}) => [name, value]), [["A", 200], ["B", 201], ["C", 254], ["D", null]])
 })
 
-test("preserves unknown, complex, ambiguous and overflowing expressions as unresolved", () => {
+test("preserves unknown, complex and ambiguous expressions as unresolved while retaining out-of-range values", () => {
 	const source = ["const DUP: u32 = 1;", "const DUP: u32 = 2;", "#[contracterror]", "enum E {", " A = UNKNOWN, B = 1 << 4, C = DUP, D = 0 - 1, E = 4294967295 + 1, F,", "}"].join("\n")
 	const variants = parseContractErrors(source)[0].variants
-	assert.deepEqual(variants.map((v) => [v.name, v.value, v.valueState]), [["A", null, "unresolved"], ["B", null, "unresolved"], ["C", null, "unresolved"], ["D", null, "unresolved"], ["E", null, "unresolved"], ["F", null, undefined]])
+	assert.deepEqual(variants.map((v) => [v.name, v.value, v.valueState]), [["A", null, "unresolved"], ["B", null, "unresolved"], ["C", null, "unresolved"], ["D", -1, undefined], ["E", 4294967296, undefined], ["F", null, undefined]])
 })
 
 test("does not resolve constants from a different module scope or macro arguments", () => {
@@ -254,13 +254,19 @@ test("resolves decimal and hexadecimal u32 suffixes in literals, constants and e
 	])
 })
 
-test("keeps unsupported suffixes, overflow and malformed suffixed literals unresolved", () => {
+test("keeps unsupported suffixes unresolved while preserving out-of-range literals", () => {
 	const source = [
 		"#[contracterror]",
 		"enum E { OtherType = 300u64, UpperSuffix = 0x12CU32, Extra = 1u32oops, Overflow = 4294967296u32, HexOverflow = 0x100000000u32, SumOverflow = 4294967295u32 + 1u32 }",
 	].join("\n")
-	for (const variant of parseContractErrors(source)[0].variants) {
+	const variants = parseContractErrors(source)[0].variants
+	for (const variant of variants.slice(0, 3)) {
 		assert.equal(variant.value, null, variant.name)
 		assert.equal(variant.valueState, "unresolved", variant.name)
 	}
+	assert.deepEqual(variants.slice(3).map(({ name, value }) => [name, value]), [
+		["Overflow", 4294967296],
+		["HexOverflow", 4294967296],
+		["SumOverflow", 4294967296],
+	])
 })

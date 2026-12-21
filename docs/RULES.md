@@ -22,6 +22,19 @@ pub enum EmptyError {} // WARNING: no variants
 pub struct NotAnError; // ERROR: attribute belongs on an enum
 ```
 
+## `code-out-of-range`
+
+**Severity:** error
+
+Soroban error codes cross the host boundary as `u32`. A discriminant below `0` or above `4294967295` cannot be returned by the host and is reported with its variant, value, and line.
+
+```rust
+#[contracterror]
+pub enum TokenError {
+    TooLarge = 4294967296, // ERROR: outside the u32 range
+}
+```
+
 ## `duplicate-code`
 
 **Severity:** error

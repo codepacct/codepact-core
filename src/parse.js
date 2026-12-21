@@ -252,13 +252,13 @@ function buildScopes(source) {
 }
 
 // Use the same literal grammar for constant declarations and expressions.
-const INTEGER_TOKEN = "(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*)(?:u32)?"
+const INTEGER_TOKEN = "-?(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*)(?:u32)?"
 const INTEGER_PATTERN = new RegExp(`^${INTEGER_TOKEN}$`)
 
 function integerLiteral(value) {
 	if (!INTEGER_PATTERN.test(value)) return null
 	const number = Number(value.replace(/u32$/, "").replace(/_/g, ""))
-	return Number.isInteger(number) && number >= 0 && number <= 0xffffffff ? number : null
+	return Number.isSafeInteger(number) ? number : null
 }
 
 function findConstants(source, scopes) {
@@ -288,7 +288,7 @@ function resolveExpression(expression, constants) {
 		const next = operand(parts[i + 1])
 		if (next === null) return null
 		value = parts[i] === "+" ? value + next : value - next
-		if (value < 0 || value > 0xffffffff) return null
+		if (!Number.isSafeInteger(value)) return null
 	}
 	return value
 }
