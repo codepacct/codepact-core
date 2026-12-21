@@ -468,6 +468,19 @@ test("CLI reports empty enums as warnings and accepts the ignore rule", () => {
 	} finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
+
+test("CLI --exclude skips nested directories before reading files", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-exclude-"))
+	try {
+		mkdirSync(join(dir, "contracts", "vendor", "generated"), { recursive: true })
+		writeFileSync(join(dir, "contracts", "ok.rs"), "#[contracterror]\nenum Ok { A = 1 }\n")
+		writeFileSync(join(dir, "contracts", "vendor", "generated", "broken.rs"), "#[contracterror]\nenum Broken { A = 2, B = 2 }\n")
+		const result = spawnSync(process.execPath, [cli, "--json", "--exclude", "vendor/**", join(dir, "contracts")], { encoding: "utf8" })
+		assert.equal(result.status, 0, result.stderr)
+		assert.deepEqual(JSON.parse(result.stdout).enums.map((item) => item.name), ["Ok"])
+	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 test("CLI scans paths containing spaces with --config and --out", () => {
 	const root = mkdtempSync(join(tmpdir(), "codepact windows path "))
 	try {
