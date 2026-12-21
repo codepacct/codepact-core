@@ -226,7 +226,9 @@ function main() {
 		}
 		baselineStatus = { written: baseline.findings.length, accepted: 0, stale: [] }
 	} else if (options.baseline) {
-		const result = compareBaseline(findings, JSON.parse(readFileSync(options.baseline, "utf8")))
+		const text = withPathError("read baseline", options.baseline, () => readFileSync(options.baseline, "utf8"))
+		const baseline = withPathError("parse baseline", options.baseline, () => JSON.parse(text))
+		const result = compareBaseline(findings, baseline)
 		findings = result.findings
 		baselineStatus = { accepted: result.accepted, stale: result.stale }
 	}
