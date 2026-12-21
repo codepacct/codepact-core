@@ -25,6 +25,7 @@ Options:
   --format <name>    Output format: text, json, markdown, or github.
   --out <file>       Write the report to a file instead of stdout.
   --config <file>    JSON config with "ranges" and/or "ignore" keys.
+  --exclude <glob>   Skip matching directories (repeatable).
   --require-enums    Fail if no #[contracterror] enums are found.
   --strict           Treat warnings as failures.
   --write-baseline <file>  Record current findings as accepted.
@@ -53,6 +54,7 @@ function parseArguments(argv) {
 		format: null,
 		out: null,
 		config: null,
+		exclude: [],
 		strict: false,
 		requireEnums: false,
 		baseline: null,
@@ -107,6 +109,12 @@ function parseArguments(argv) {
 				for (const rest of argv.slice(i + 1)) options.paths.push(rest)
 				i = argv.length
 				break
+			case "--exclude": {
+				const value = argv[++i]
+				if (!value) throw new Error("--exclude requires a directory name or glob")
+				options.exclude.push(value)
+				break
+			}
 			case "--config":
 				options.config = argv[++i]
 				if (!options.config) throw new Error("--config requires a file path")
@@ -157,7 +165,15 @@ function withPathError(operation, path, callback) {
 	}
 }
 
-function collectRustFiles(root) {
+function directoryMatches(path, patterns) {
+	const normalized = path.replaceAll("\\", "/")
+	return patterns.some((pattern) => {
+		const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")
+		return new RegExp(`(^|/)${escaped}(/|$)`).test(normalized)
+	})
+}
+
+function collectRustFiles(root, excludes = []) {
 	const found = []
 	const stack = [root]
 
@@ -166,6 +182,7 @@ function collectRustFiles(root) {
 		const stats = withPathError("inspect", current, () => statSync(current))
 
 		if (stats.isDirectory()) {
+			if (directoryMatches(current, excludes)) continue
 			for (const entry of withPathError("read directory", current, () => readdirSync(current))) {
 				if (SKIPPED_DIRECTORIES.has(entry)) continue
 				stack.push(join(current, entry))
@@ -201,7 +218,7 @@ function main() {
 	const enums = []
 	const misplaced = []
 	for (const path of options.paths) {
-		for (const file of collectRustFiles(path)) {
+		for (const file of collectRustFiles(path, options.exclude)) {
 			const canonical = withPathError("resolve", file, () => realpathSync(file))
 			if (seenFiles.has(canonical)) continue
 			seenFiles.add(canonical)

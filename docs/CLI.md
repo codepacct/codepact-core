@@ -30,6 +30,8 @@ resolved real path so enums are never counted twice.
 
 ## Options
 
+`--exclude <glob>` may be repeated to skip matching directories before files are read. Patterns match directory names and slash-separated relative paths, for example `--exclude vendor --exclude fixtures/**`.
+
 | Flag | Default | Description |
 | --- | --- | --- |
 | `--json` | `false` | Emit machine-readable JSON (`enums`, `findings`, and optional `baseline`) instead of text. Cannot be combined with `--markdown` or `--format`. |
