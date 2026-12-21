@@ -1,5 +1,16 @@
 # Rules Reference
 
+## `empty-enum`
+
+**Severity:** warning
+
+A `#[contracterror]` enum with no variants cannot represent a failure. Add an error variant or remove the empty enum. Suppress this warning by adding `empty-enum` to the configuration’s `ignore` array.
+
+```rust
+#[contracterror]
+pub enum EmptyError {} // WARNING: no variants
+```
+
 ## `attribute-misplaced`
 
 **Severity:** error

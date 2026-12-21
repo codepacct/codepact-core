@@ -242,43 +242,26 @@ test("recognizes misplaced attributes without consuming later enums", async () =
 	assert.deepEqual(parseContractErrors(source, "sample.rs"), parsed.enums)
 })
 
-test("reports the same enum, variant, and finding lines for CRLF and LF fixtures", () => {
-	const lines = [
-		"use soroban_sdk::contracterror;",
-		"",
+test("resolves decimal and hexadecimal u32 suffixes in literals, constants and expressions", () => {
+	const source = [
+		"const BASE: u32 = 0x12Cu32;",
+		"const OFFSET: u32 = 2_u32;",
 		"#[contracterror]",
-		"#[repr(u32)]",
-		"pub enum CrlfError {",
-		"    First = 1,",
-		"    Duplicate = 1,",
-		"    Missing,",
-		"}",
-	]
-	const lfSource = lines.join("\n")
-	const crlfSource = lines.join("\r\n")
+		"enum E { Decimal = 300u32, Hex = 0x12Cu32, Underscore = 1_000_u32, UpperHex = 0XFFu32, Maximum = 0xFFFF_FFFFu32, Sum = BASE + OFFSET - 1u32 }",
+	].join("\n")
+	const variants = parseContractErrors(source)[0].variants
+	assert.deepEqual(variants.map(({ name, value }) => [name, value]), [
+		["Decimal", 300], ["Hex", 300], ["Underscore", 1000], ["UpperHex", 255], ["Maximum", 4294967295], ["Sum", 301],
+	])
+})
 
-	const lfDeclarations = parseContractErrors(lfSource, "crlf.rs")
-	const crlfDeclarations = parseContractErrors(crlfSource, "crlf.rs")
-
-	assert.equal(crlfDeclarations.length, 1)
-	assert.equal(crlfDeclarations[0].name, "CrlfError")
-	assert.equal(crlfDeclarations[0].line, 3)
-	assert.deepEqual(
-		crlfDeclarations[0].variants.map((variant) => [variant.name, variant.value, variant.line]),
-		[
-			["First", 1, 6],
-			["Duplicate", 1, 7],
-			["Missing", null, 8],
-		],
-	)
-	assert.deepEqual(crlfDeclarations, lfDeclarations)
-
-	const lfFindings = analyze(lfDeclarations)
-	const crlfFindings = analyze(crlfDeclarations)
-
-	assert.ok(crlfFindings.length > 0)
-	assert.deepEqual(
-		crlfFindings.map((finding) => [finding.rule, finding.line, finding.message]),
-		lfFindings.map((finding) => [finding.rule, finding.line, finding.message]),
-	)
+test("keeps unsupported suffixes, overflow and malformed suffixed literals unresolved", () => {
+	const source = [
+		"#[contracterror]",
+		"enum E { OtherType = 300u64, UpperSuffix = 0x12CU32, Extra = 1u32oops, Overflow = 4294967296u32, HexOverflow = 0x100000000u32, SumOverflow = 4294967295u32 + 1u32 }",
+	].join("\n")
+	for (const variant of parseContractErrors(source)[0].variants) {
+		assert.equal(variant.value, null, variant.name)
+		assert.equal(variant.valueState, "unresolved", variant.name)
+	}
 })

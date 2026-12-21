@@ -17,6 +17,11 @@
 
 export const RULES = [
 	{
+		id: "empty-enum",
+		severity: "warning",
+		summary: "A contract error enum has no variants.",
+	},
+	{
 		id: "attribute-misplaced",
 		severity: "error",
 		summary: "The contracterror attribute is attached to a non-enum item.",
@@ -72,6 +77,16 @@ export function analyze(enums, config = {}, misplaced = []) {
 	}
 
 	for (const declaration of enums) {
+		if (declaration.variants.length === 0) {
+			report({
+				rule: "empty-enum",
+				identity: ["empty-enum", declaration.file, declaration.name],
+				severity: "warning",
+				file: declaration.file,
+				line: declaration.line,
+				message: `${declaration.name} has no variants and cannot represent a failure. Add an error variant or remove the empty enum.`,
+			})
+		}
 		const seen = new Map()
 
 		for (const variant of declaration.variants) {
