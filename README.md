@@ -197,3 +197,5 @@ See [`SECURITY.md`](SECURITY.md) for the private reporting process.
 ## License
 
 MIT
+
+See [JSON finding schema](docs/CLI.md#json-finding-schema) for the exact fields emitted by `--json` / `--format json` and how `identity` works with baselines.
