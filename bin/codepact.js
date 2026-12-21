@@ -194,6 +194,13 @@ function main() {
 
 	const config = options.config ? loadConfig(options.config) : {}
 
+	// Resolve the working directory once so both sides of relative() use the
+	// same symlink-resolved prefix.  On macOS, process.cwd() may return a path
+	// under /var while realpathSync returns the same location under /private/var,
+	// which would make relative() emit a long ../../../ chain instead of a
+	// tidy workspace-relative path.
+	const cwd = realpathSync(process.cwd())
+
 	// Deduplicate by resolved real path (following symlinks) so overlapping or
 	// repeated scan targets never double-count enums or collide with themselves,
 	// while keeping the first-seen relative path for display.
@@ -206,7 +213,7 @@ function main() {
 			if (seenFiles.has(canonical)) continue
 			seenFiles.add(canonical)
 			const source = withPathError("read", file, () => readFileSync(file, "utf8"))
-			const parsed = parseContractErrorItems(source, relative(process.cwd(), file) || file)
+			const parsed = parseContractErrorItems(source, relative(cwd, canonical) || file)
 			enums.push(...parsed.enums)
 			misplaced.push(...parsed.misplaced)
 		}
