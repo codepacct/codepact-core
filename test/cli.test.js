@@ -467,3 +467,30 @@ test("CLI reports empty enums as warnings and accepts the ignore rule", () => {
 		assert.deepEqual(JSON.parse(ignored.stdout).findings, [])
 	} finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test("CLI scans paths containing spaces with --config and --out", () => {
+	const root = mkdtempSync(join(tmpdir(), "codepact windows path "))
+	try {
+		const workspace = join(root, "contract workspace")
+		mkdirSync(workspace)
+		const source = join(workspace, "errors.rs")
+		const config = join(workspace, "codepact config.json")
+		const output = join(workspace, "codepact report.json")
+		writeFileSync(source, "#[contracterror]\npub enum WindowsPathError { Ok = 100 }\n")
+		writeFileSync(config, JSON.stringify({ ranges: { WindowsPathError: [100, 199] } }))
+
+		const result = spawnSync(
+			process.execPath,
+			[cli, "--json", "--config", config, "--out", output, workspace],
+			{ encoding: "utf8" },
+		)
+		assert.equal(result.status, 0, result.stderr)
+		assert.equal(result.stdout, "")
+		const report = JSON.parse(readFileSync(output, "utf8"))
+		assert.equal(report.enums.length, 1)
+		assert.equal(report.enums[0].name, "WindowsPathError")
+		assert.deepEqual(report.findings, [])
+	} finally {
+		rmSync(root, { recursive: true, force: true })
+	}
+})
