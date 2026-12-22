@@ -111,6 +111,19 @@ Write the JSON report to a file:
 node bin/codepact.js contracts/ --format json --out report.json
 ```
 
+Each entry in `findings` contains:
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `rule` | `string` | Stable rule id (see [`docs/RULES.md`](RULES.md)). |
+| `severity` | `"error" \| "warning"` | Finding severity. |
+| `file` | `string` | Source file path relative to the working directory. |
+| `line` | `number` | 1-based line number of the finding. |
+| `enum` | `string` (optional) | Error enum name when the finding applies to an enum. Omitted otherwise (for example, `attribute-misplaced`). |
+| `variant` | `string` (optional) | Enum variant name when the finding applies to a variant. Omitted otherwise (for example, `empty-enum`, `range-overlap`, `attribute-misplaced`). |
+| `identity` | `string[]` | Stable, line-independent finding identity used by baselines. |
+| `message` | `string` | Human-readable explanation. |
+
 ### Markdown registry
 
 Generate a Markdown registry table of every error code and save it to docs:
