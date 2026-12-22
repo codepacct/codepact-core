@@ -26,6 +26,7 @@ test("CLI reports --help with usage and exit code 0", () => {
 		const result = spawnSync(process.execPath, [cli, flag], { encoding: "utf8" })
 		assert.equal(result.status, 0, result.stderr)
 		assert.match(result.stdout, /codepact \[options\]/)
+		assert.match(result.stdout, /^\s+--\s+Treat every later argument as a path/m)
 		assert.equal(result.stderr, "")
 	}
 })
@@ -146,27 +147,45 @@ test("CLI exits 2 on bad arguments, unreadable paths, and malformed config files
 test("CLI treats everything after -- as a path", () => {
 	const dir = mkdtempSync(join(tmpdir(), "codepact-ddash-"))
 	try {
+		const enumSource = [
+			"#[contracterror]",
+			"#[derive(Copy, Clone, Debug, Eq, PartialEq)]",
+			"#[repr(u32)]",
+			"pub enum DashedError {",
+			"    Missing = 700,",
+			"    Duplicated = 700,",
+			"}",
+			"",
+		].join("\n")
 		const dashed = join(dir, "--clean")
 		mkdirSync(dashed)
-		writeFileSync(
-			join(dashed, "errors.rs"),
-			[
-				"#[contracterror]",
-				"#[derive(Copy, Clone, Debug, Eq, PartialEq)]",
-				"#[repr(u32)]",
-				"pub enum DashedError {",
-				"    Missing = 700,",
-				"    Duplicated = 700,",
-				"}",
-				"",
-			].join("\n"),
-		)
+		writeFileSync(join(dashed, "errors.rs"), enumSource)
 
-		const scanned = spawnSync(process.execPath, [cli, "--", join(dir, "--clean")], { encoding: "utf8" })
+		// Pass a relative path whose name begins with "-" so option parsing would
+		// reject it without the separator.
+		const scanned = spawnSync(process.execPath, [cli, "--", "--clean"], {
+			cwd: dir,
+			encoding: "utf8",
+		})
 		assert.equal(scanned.status, 1, "a collision inside the dashed directory is reported")
 		assert.match(scanned.stdout, /Duplicated/, "the dashed directory is scanned")
 
-		const unknown = spawnSync(process.execPath, [cli, "--not-a-flag", "--", dashed], { encoding: "utf8" })
+		// --help after -- is a path too, not the help flag.
+		const helpDirectory = join(dir, "--help")
+		mkdirSync(helpDirectory)
+		writeFileSync(join(helpDirectory, "errors.rs"), enumSource)
+		const helpAsPath = spawnSync(process.execPath, [cli, "--", "--help"], {
+			cwd: dir,
+			encoding: "utf8",
+		})
+		assert.equal(helpAsPath.status, 1, helpAsPath.stderr)
+		assert.match(helpAsPath.stdout, /Duplicated/, "--help after -- is scanned as a path")
+		assert.doesNotMatch(helpAsPath.stdout, /codepact \[options\]/)
+
+		const unknown = spawnSync(process.execPath, [cli, "--not-a-flag", "--", "--clean"], {
+			cwd: dir,
+			encoding: "utf8",
+		})
 		assert.equal(unknown.status, 2, "a flag before -- is still an error")
 		assert.match(unknown.stderr, /Unknown option/)
 	} finally {
@@ -520,4 +539,80 @@ test("CLI reports empty enums as warnings and accepts the ignore rule", () => {
 		assert.equal(ignored.status, 0, ignored.stderr)
 		assert.deepEqual(JSON.parse(ignored.stdout).findings, [])
 	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+
+test("CLI --exclude skips nested directories before reading files", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-exclude-"))
+	try {
+		mkdirSync(join(dir, "contracts", "vendor", "generated"), { recursive: true })
+		writeFileSync(join(dir, "contracts", "ok.rs"), "#[contracterror]\nenum Ok { A = 1 }\n")
+		writeFileSync(join(dir, "contracts", "vendor", "generated", "broken.rs"), "#[contracterror]\nenum Broken { A = 2, B = 2 }\n")
+		const result = spawnSync(process.execPath, [cli, "--json", "--exclude", "vendor/**", join(dir, "contracts")], { encoding: "utf8" })
+		assert.equal(result.status, 0, result.stderr)
+		assert.deepEqual(JSON.parse(result.stdout).enums.map((item) => item.name), ["Ok"])
+	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("CLI scans paths containing spaces with --config and --out", () => {
+	const root = mkdtempSync(join(tmpdir(), "codepact windows path "))
+	try {
+		const workspace = join(root, "contract workspace")
+		mkdirSync(workspace)
+		const source = join(workspace, "errors.rs")
+		const config = join(workspace, "codepact config.json")
+		const output = join(workspace, "codepact report.json")
+		writeFileSync(source, "#[contracterror]\npub enum WindowsPathError { Ok = 100 }\n")
+		writeFileSync(config, JSON.stringify({ ranges: { WindowsPathError: [100, 199] } }))
+
+		const result = spawnSync(
+			process.execPath,
+			[cli, "--json", "--config", config, "--out", output, workspace],
+			{ encoding: "utf8" },
+		)
+		assert.equal(result.status, 0, result.stderr)
+		assert.equal(result.stdout, "")
+		const report = JSON.parse(readFileSync(output, "utf8"))
+		assert.equal(report.enums.length, 1)
+		assert.equal(report.enums[0].name, "WindowsPathError")
+		assert.deepEqual(report.findings, [])
+	} finally {
+		rmSync(root, { recursive: true, force: true })
+	}
+})
+
+test("CLI --summary prints only the single-line counts summary", (t) => {
+	const emptyDir = mkdtempSync(join(tmpdir(), "codepact-summary-empty-"))
+	t.after(() => rmSync(emptyDir, { recursive: true, force: true }))
+
+	const clean = spawnSync(process.execPath, [cli, "--summary", cleanExample], {
+		env: { ...process.env, GITHUB_ACTIONS: "true" },
+		encoding: "utf8",
+	})
+	assert.equal(clean.status, 0, clean.stderr)
+	assert.equal(clean.stderr, "")
+	assert.match(clean.stdout, /^\d+ enum\(s\), 0 error\(s\), 0 warning\(s\)\.\n$/)
+
+	const broken = spawnSync(process.execPath, [cli, "--summary", brokenExample], {
+		env: { ...process.env, GITHUB_ACTIONS: "true" },
+		encoding: "utf8",
+	})
+	assert.equal(broken.status, 1, broken.stderr)
+	assert.equal(broken.stderr, "")
+	assert.match(broken.stdout, /^\d+ enum\(s\), [1-9]\d* error\(s\), \d+ warning\(s\)\.\n$/)
+	assert.doesNotMatch(broken.stdout, /^::(?:error|warning)/m)
+
+	const empty = spawnSync(process.execPath, [cli, "--summary", emptyDir], { encoding: "utf8" })
+	assert.equal(empty.status, 0, empty.stderr)
+	assert.equal(empty.stdout, "0 enum(s), 0 error(s), 0 warning(s).\n")
+
+	for (const args of [
+		["--summary", "--json", cleanExample],
+		["--summary", "--markdown", cleanExample],
+		["--summary", "--format=text", cleanExample],
+	]) {
+		const conflict = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" })
+		assert.equal(conflict.status, 2, `Expected exit 2 for ${args.join(" ")}`)
+		assert.match(conflict.stderr, /--summary cannot be combined/)
+	}
 })

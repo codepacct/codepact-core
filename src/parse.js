@@ -76,7 +76,7 @@ export function parseContractErrorItems(source, filePath = "<memory>") {
 			name: identifier.name,
 			file: filePath,
 			line: lineOf(lineOffsets, attributeAt),
-			variants: parseVariants(clean.slice(bodyStart + 1, bodyEnd), bodyStart + 1, lineOffsets, constants.get(scopes.ids[attributeAt]) ?? new Map()),
+			variants: parseVariants(clean.slice(bodyStart + 1, bodyEnd), bodyStart + 1, lineOffsets, constants.get(scopes.ids[attributeAt]) ?? new Map(), identifier.name),
 		})
 
 		cursor = bodyEnd + 1
@@ -195,7 +195,7 @@ function splitEntries(body) {
 	return entries
 }
 
-function parseVariants(body, bodyStart, lineOffsets, constants) {
+function parseVariants(body, bodyStart, lineOffsets, constants, enumName) {
 	const variants = []
 
 	for (const entry of splitEntries(body)) {
@@ -217,7 +217,7 @@ function parseVariants(body, bodyStart, lineOffsets, constants) {
 		const match = /^([A-Za-z_][A-Za-z0-9_]*)\s*(?:=\s*([\s\S]*))?$/.exec(text)
 		if (!match) continue
 
-		const value = match[2] === undefined ? null : resolveExpression(match[2], constants)
+		const value = match[2] === undefined ? null : resolveExpression(match[2], constants, enumName)
 		variants.push({
 			name: match[1],
 			value,
@@ -252,13 +252,13 @@ function buildScopes(source) {
 }
 
 // Use the same literal grammar for constant declarations and expressions.
-const INTEGER_TOKEN = "(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*)(?:u32)?"
+const INTEGER_TOKEN = "-?(?:0[xX][0-9a-fA-F_]+|[0-9][0-9_]*)(?:u32)?"
 const INTEGER_PATTERN = new RegExp(`^${INTEGER_TOKEN}$`)
 
 function integerLiteral(value) {
 	if (!INTEGER_PATTERN.test(value)) return null
 	const number = Number(value.replace(/u32$/, "").replace(/_/g, ""))
-	return Number.isInteger(number) && number >= 0 && number <= 0xffffffff ? number : null
+	return Number.isSafeInteger(number) ? number : null
 }
 
 function findConstants(source, scopes) {
@@ -281,14 +281,24 @@ function resolveExpression(expression, constants) {
 	const token = `(?:${INTEGER_TOKEN}|[A-Za-z_][A-Za-z0-9_]*)`
 	if (!new RegExp(`^\\s*${token}(?:\\s*[+-]\\s*${token})*\\s*$`).test(expression)) return null
 	const parts = expression.match(new RegExp(`${token}|[+-]`, "g"))
-	const operand = (part) => integerLiteral(part) ?? (constants.has(part) ? constants.get(part) : null)
+	const operand = (part) => {
+		const literal = integerLiteral(part)
+		if (literal !== null) return literal
+		const segments = part.split(/\s*::\s*/)
+		if (segments.length === 2) {
+			const [qualifier, name] = segments
+			if (qualifier !== "Self" && qualifier !== enumName) return null
+			return constants.has(name) ? constants.get(name) : null
+		}
+		return constants.has(part) ? constants.get(part) : null
+	}
 	let value = operand(parts[0])
 	if (value === null) return null
 	for (let i = 1; i < parts.length; i += 2) {
 		const next = operand(parts[i + 1])
 		if (next === null) return null
 		value = parts[i] === "+" ? value + next : value - next
-		if (value < 0 || value > 0xffffffff) return null
+		if (!Number.isSafeInteger(value)) return null
 	}
 	return value
 }

@@ -30,11 +30,14 @@ resolved real path so enums are never counted twice.
 
 ## Options
 
+`--exclude <glob>` may be repeated to skip matching directories before files are read. Patterns match directory names and slash-separated relative paths, for example `--exclude vendor --exclude fixtures/**`.
+
 | Flag | Default | Description |
 | --- | --- | --- |
-| `--json` | `false` | Emit machine-readable JSON (`enums`, `findings`, and optional `baseline`) instead of text. Cannot be combined with `--markdown` or `--format`. |
-| `--markdown` | `false` | Emit a Markdown error-code registry table instead of text. Cannot be combined with `--json` or `--format`. |
-| `--format <name>` | `text` | Output format: `text`, `json`, `markdown`, or `github`. Also accepts `--format=<name>`. Cannot be combined with `--json` or `--markdown`. |
+| `--json` | `false` | Emit machine-readable JSON (`enums`, `findings`, and optional `baseline`) instead of text. Cannot be combined with `--markdown`, `--summary`, or `--format`. |
+| `--markdown` | `false` | Emit a Markdown error-code registry table instead of text. Cannot be combined with `--json`, `--summary`, or `--format`. |
+| `--summary` | `false` | Print only the single-line counts summary (`<enums> enum(s), <errors> error(s), <warnings> warning(s).`) without the registry table or finding details. Cannot be combined with `--json`, `--markdown`, or `--format`. |
+| `--format <name>` | `text` | Output format: `text`, `json`, `markdown`, or `github`. Also accepts `--format=<name>`. Cannot be combined with `--json`, `--markdown`, or `--summary`. |
 | `--out <file>` | stdout | Write the report to `<file>` instead of stdout. Cannot point to the same file as `--baseline` or `--write-baseline`. |
 | `--config <file>` | none | Path to a JSON configuration file with `ranges` and/or `ignore` keys. See [`docs/CONFIG.md`](CONFIG.md). |
 | `--require-enums` | `false` | Fail with exit code `1` if no `#[contracterror]` enums are found across the scanned paths. |
@@ -57,7 +60,7 @@ current directory (`.`). Without the flag, an empty scan succeeds.
 ### GitHub Actions behavior
 
 When `GITHUB_ACTIONS=true` is set in the environment and no explicit output
-format (`--json`, `--markdown`, or `--format`) is given, Codepact emits
+format (`--json`, `--markdown`, `--summary`, or `--format`) is given, Codepact emits
 `::error` and `::warning` workflow commands alongside the text report.
 
 When `--out <file>` is used together with `--format github` (or automatic
@@ -108,6 +111,14 @@ On subsequent runs, fail only on new findings not present in the baseline:
 
 ```bash
 node bin/codepact.js contracts/ --config codepact.config.json --baseline codepact.baseline.json
+```
+
+### Summary output
+
+Print only the stable single-line counts summary (`<enums> enum(s), <errors> error(s), <warnings> warning(s).`) for CI wrappers:
+
+```bash
+node bin/codepact.js --summary examples/broken
 ```
 
 ### Strict mode
