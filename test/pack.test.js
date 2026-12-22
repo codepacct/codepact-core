@@ -103,6 +103,17 @@ assert.equal(compareBaseline(findings, baseline).accepted, 1)
 			encoding: "utf8",
 		})
 		assert.equal(result.status, 0, result.stderr)
+
+		// Exercise the installed bin shim, not the source file or npx's registry fallback.
+		const bin = join(consumerDir, "node_modules", ".bin", process.platform === "win32" ? "codepact.cmd" : "codepact")
+		writeFileSync(join(consumerDir, "clean.rs"), "#[contracterror]\npub enum Error { A = 100 }\n")
+		writeFileSync(join(consumerDir, "broken.rs"), "#[contracterror]\npub enum Error { A = 100, B = 100 }\n")
+		for (const [fixture, expected] of [["clean.rs", 0], ["broken.rs", 1]]) {
+			const command = process.platform === "win32" ? process.env.ComSpec || "cmd.exe" : bin
+			const args = process.platform === "win32" ? ["/d", "/s", "/c", `""${bin}" ${fixture}"`] : [fixture]
+			const cli = spawnSync(command, args, { cwd: consumerDir, encoding: "utf8", env: npmEnv })
+			assert.equal(cli.status, expected, `${fixture}: ${cli.stdout} ${cli.stderr} ${cli.error || ""}`)
+		}
 	} finally {
 		rmSync(tempDir, { recursive: true, force: true })
 	}
