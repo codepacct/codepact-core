@@ -272,6 +272,70 @@ test("keeps unsupported suffixes unresolved while preserving out-of-range litera
 	])
 })
 
+test("nested block comment containing contracterror produces no enum and preserves newlines", () => {
+	// A regression that stops at the first */ would leave the inner #[contracterror]
+	// visible to the parser and produce a spurious enum.
+	const source = [
+		"/*",
+		" * Outer comment start",
+		" * /* inner block",
+		" *    #[contracterror]",
+		" *    pub enum Phantom { A = 1 }",
+		" * end inner */",
+		" * Outer comment end",
+		"*/",
+		"#[contracterror]",
+		"pub enum Real {",
+		"    Boom = 7,",
+		"}",
+	].join("\n")
+
+	const declarations = parseContractErrors(source, "nested.rs")
+
+	// The nested comment must not leak a Phantom enum.
+	assert.equal(declarations.length, 1)
+	assert.equal(declarations[0].name, "Real")
+
+	// The enum after the comment starts on line 9 (after 8 comment lines).
+	assert.equal(declarations[0].line, 9)
+
+	// The variant is on line 11; confirms newlines inside the comment are counted.
+	assert.equal(declarations[0].variants[0].line, 11)
+})
+
+test("duplicate const declarations make the discriminant unresolved and a single const still resolves", () => {
+	// findConstants sets the name to null when the same name appears twice in one
+	// scope (cfg alternatives are ambiguous). The unresolved variant must not
+	// participate in collision checks (value stays null, valueState is set).
+	const source = [
+		"const DUP: u32 = 10;",
+		"const DUP: u32 = 20;",
+		"const UNIQUE: u32 = 42;",
+		"#[contracterror]",
+		"enum E {",
+		"    Ambiguous = DUP,",
+		"    Known = UNIQUE,",
+		"    Implicit,",
+		"}",
+	].join("\n")
+
+	const [declaration] = parseContractErrors(source)
+
+	const byName = Object.fromEntries(declaration.variants.map((v) => [v.name, v]))
+
+	// Duplicate constant → value is null and valueState is "unresolved".
+	assert.equal(byName.Ambiguous.value, null)
+	assert.equal(byName.Ambiguous.valueState, "unresolved")
+
+	// Single constant → resolves normally, no valueState flag.
+	assert.equal(byName.Known.value, 42)
+	assert.equal(byName.Known.valueState, undefined)
+
+	// Implicit variant → null with no valueState (not unresolved, just absent).
+	assert.equal(byName.Implicit.value, null)
+	assert.equal(byName.Implicit.valueState, undefined)
+})
+
 test("seeded parser corpus covers tricky Rust fragments deterministically", () => {
 	const corpus = JSON.parse(readFileSync(new URL("./fixtures/corpus.json", import.meta.url), "utf8"))
 	assert.ok(corpus.length >= 20)
