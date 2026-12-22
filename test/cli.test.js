@@ -507,3 +507,39 @@ test("CLI scans paths containing spaces with --config and --out", () => {
 		rmSync(root, { recursive: true, force: true })
 	}
 })
+
+test("CLI --summary prints only the single-line counts summary", (t) => {
+	const emptyDir = mkdtempSync(join(tmpdir(), "codepact-summary-empty-"))
+	t.after(() => rmSync(emptyDir, { recursive: true, force: true }))
+
+	const clean = spawnSync(process.execPath, [cli, "--summary", cleanExample], {
+		env: { ...process.env, GITHUB_ACTIONS: "true" },
+		encoding: "utf8",
+	})
+	assert.equal(clean.status, 0, clean.stderr)
+	assert.equal(clean.stderr, "")
+	assert.match(clean.stdout, /^\d+ enum\(s\), 0 error\(s\), 0 warning\(s\)\.\n$/)
+
+	const broken = spawnSync(process.execPath, [cli, "--summary", brokenExample], {
+		env: { ...process.env, GITHUB_ACTIONS: "true" },
+		encoding: "utf8",
+	})
+	assert.equal(broken.status, 1, broken.stderr)
+	assert.equal(broken.stderr, "")
+	assert.match(broken.stdout, /^\d+ enum\(s\), [1-9]\d* error\(s\), \d+ warning\(s\)\.\n$/)
+	assert.doesNotMatch(broken.stdout, /^::(?:error|warning)/m)
+
+	const empty = spawnSync(process.execPath, [cli, "--summary", emptyDir], { encoding: "utf8" })
+	assert.equal(empty.status, 0, empty.stderr)
+	assert.equal(empty.stdout, "0 enum(s), 0 error(s), 0 warning(s).\n")
+
+	for (const args of [
+		["--summary", "--json", cleanExample],
+		["--summary", "--markdown", cleanExample],
+		["--summary", "--format=text", cleanExample],
+	]) {
+		const conflict = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" })
+		assert.equal(conflict.status, 2, `Expected exit 2 for ${args.join(" ")}`)
+		assert.match(conflict.stderr, /--summary cannot be combined/)
+	}
+})

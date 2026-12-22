@@ -22,6 +22,7 @@ cross-contract code collisions and overlapping code ranges.
 Options:
   --json             Emit machine readable JSON instead of text.
   --markdown         Emit a Markdown registry table instead of text.
+  --summary          Print only the single-line counts summary.
   --format <name>    Output format: text, json, markdown, or github.
   --out <file>       Write the report to a file instead of stdout.
   --config <file>    JSON config with "ranges" and/or "ignore" keys.
@@ -51,6 +52,7 @@ function parseArguments(argv) {
 		paths: [],
 		json: false,
 		markdown: false,
+		summary: false,
 		format: null,
 		out: null,
 		config: null,
@@ -79,6 +81,9 @@ function parseArguments(argv) {
 				break
 			case "--markdown":
 				options.markdown = true
+				break
+			case "--summary":
+				options.summary = true
 				break
 			case "--format": {
 				const value = argv[++i]
@@ -151,6 +156,9 @@ function parseArguments(argv) {
 	}
 	if (options.format && (options.json || options.markdown)) {
 		throw new Error("--format cannot be combined with --json or --markdown")
+	}
+	if (options.summary && (options.json || options.markdown || options.format)) {
+		throw new Error("--summary cannot be combined with --json, --markdown, or --format")
 	}
 	if (options.paths.length === 0) options.paths.push(".")
 
@@ -251,10 +259,12 @@ function main() {
 	}
 
 	const format = options.format ?? (options.json ? "json" : options.markdown ? "markdown" : null)
-	const emitGithub = format === "github" || (format === null && process.env.GITHUB_ACTIONS === "true")
+	const emitGithub = !options.summary && (format === "github" || (format === null && process.env.GITHUB_ACTIONS === "true"))
+	const counts = summarize(findings)
 
 	let output
-	if (format === "json") output = JSON.stringify({ enums, findings, ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
+	if (options.summary) output = `${enums.length} enum(s), ${counts.errors} error(s), ${counts.warnings} warning(s).`
+	else if (format === "json") output = JSON.stringify({ enums, findings, ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
 	else {
 		output = format === "markdown" ? toMarkdown(enums, findings) : toText(enums, findings)
 		if (baselineStatus) {
@@ -282,7 +292,6 @@ function main() {
 		return 1
 	}
 
-	const counts = summarize(findings)
 	const failed = counts.errors > 0 || (options.strict && counts.warnings > 0)
 	return !options.writeBaseline && failed ? 1 : 0
 }
