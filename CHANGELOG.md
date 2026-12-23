@@ -6,6 +6,11 @@ published.
 
 ## [Unreleased]
 
+### Added
+
+- `--max-findings <n>` caps the findings printed and reports how many were
+  omitted. The counts and exit code still cover every finding.
+
 ### Fixed
 
 - Config validation now rejects Rust strict and reserved keywords (such as
