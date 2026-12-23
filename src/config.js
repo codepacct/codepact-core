@@ -17,6 +17,25 @@ const ALLOWED_KEYS = new Set(["$schema", "ranges", "ignore"])
 const IDENTIFIER_REGEX = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 /**
+ * Rust strict keywords (all editions, including 2018+ `async`, `await`, `dyn`)
+ * and reserved keywords (including 2018+ `try` and 2024 `gen`). None of these
+ * can name an ordinary enum, so a `ranges` key spelled like one could never
+ * match anything. Weak keywords such as `union` stay valid identifiers.
+ */
+export const RUST_STRICT_KEYWORDS = Object.freeze([
+	"as", "async", "await", "break", "const", "continue", "crate", "dyn",
+	"else", "enum", "extern", "false", "fn", "for", "if", "impl", "in",
+	"let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return",
+	"self", "Self", "static", "struct", "super", "trait", "true", "type",
+	"unsafe", "use", "where", "while",
+])
+export const RUST_RESERVED_KEYWORDS = Object.freeze([
+	"abstract", "become", "box", "do", "final", "gen", "macro", "override",
+	"priv", "try", "typeof", "unsized", "virtual", "yield",
+])
+const RUST_KEYWORDS = new Set([...RUST_STRICT_KEYWORDS, ...RUST_RESERVED_KEYWORDS])
+
+/**
  * Validate a parsed configuration object.
  *
  * @param {unknown} value
@@ -82,6 +101,14 @@ function validateRanges(ranges) {
 	for (const [name, block] of Object.entries(ranges)) {
 		if (!IDENTIFIER_REGEX.test(name)) {
 			errors.push(`"${name}" is not a valid Rust identifier.`)
+			continue
+		}
+		if (name === "_") {
+			errors.push(`"${name}" is not a valid Rust identifier: a lone underscore cannot name an enum.`)
+			continue
+		}
+		if (RUST_KEYWORDS.has(name)) {
+			errors.push(`"${name}" is a Rust keyword and cannot name an enum.`)
 			continue
 		}
 		if (!Array.isArray(block) || block.length !== 2) {

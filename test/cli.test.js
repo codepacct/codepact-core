@@ -616,3 +616,119 @@ test("CLI --summary prints only the single-line counts summary", (t) => {
 		assert.match(conflict.stderr, /--summary cannot be combined/)
 	}
 })
+
+test("--out files end with exactly one newline for JSON and Markdown outputs", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-newline-"))
+	try {
+		const outJson = join(dir, "report.json")
+		spawnSync(process.execPath, [cli, "--json", "--out", outJson, cleanExample], { encoding: "utf8" })
+		const jsonContent = readFileSync(outJson, "utf8")
+		assert.equal(jsonContent.at(-1), "\n", "JSON output file must end with a newline")
+		assert.notEqual(jsonContent.at(-2), "\n", "JSON output file must not end with a blank line")
+
+		const outMarkdown = join(dir, "registry.md")
+		spawnSync(process.execPath, [cli, "--markdown", "--out", outMarkdown, cleanExample], { encoding: "utf8" })
+		const mdContent = readFileSync(outMarkdown, "utf8")
+		assert.equal(mdContent.at(-1), "\n", "Markdown output file must end with a newline")
+		assert.notEqual(mdContent.at(-2), "\n", "Markdown output file must not end with a blank line")
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI --max-findings caps the printed findings in order and reports the omitted count", () => {
+	const env = { ...process.env, GITHUB_ACTIONS: "" }
+	const run = (...args) => spawnSync(process.execPath, [cli, ...args, brokenExample], { env, encoding: "utf8" })
+	const all = JSON.parse(run("--json").stdout).findings
+	assert.equal(all.length, 3)
+
+	const text = run("--max-findings", "1")
+	assert.equal(text.status, 1, text.stderr)
+	assert.equal(text.stdout.match(/^(?:error|warning): /gm).length, 1)
+	assert.ok(text.stdout.includes(all[0].message))
+	assert.match(text.stdout, /2 error\(s\), 1 warning\(s\)\. 2 finding\(s\) omitted\.\n$/)
+
+	const json = JSON.parse(run("--json", "--max-findings", "2").stdout)
+	assert.deepEqual(json.findings, all.slice(0, 2))
+	assert.equal(json.omittedFindings, 1)
+
+	const markdown = run("--markdown", "--max-findings", "1").stdout
+	assert.equal(markdown.match(/^\| (?:error|warning) \|/gm).length, 1)
+	assert.match(markdown, /^2 finding\(s\) omitted\.$/m)
+
+	const github = run("--format", "github", "--max-findings", "1").stdout
+	assert.equal(github.match(/^::(?:error|warning)/gm).length, 1)
+
+	for (const format of ["text", "json", "markdown", "github"]) {
+		assert.equal(run("--format", format, "--max-findings", "3").stdout, run("--format", format).stdout)
+	}
+})
+
+test("CLI --max-findings bases the exit code on every finding, not just the printed ones", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-max-findings-"))
+	try {
+		// The warning is reported first, so the error is only among the omitted findings.
+		writeFileSync(join(dir, "a.rs"), "#[contracterror]\npub enum AError { First, Second = 100 }\n")
+		writeFileSync(join(dir, "b.rs"), "#[contracterror]\npub enum BError { Other = 100 }\n")
+		const result = spawnSync(process.execPath, [cli, "--json", "--max-findings", "1", dir], { encoding: "utf8" })
+		const output = JSON.parse(result.stdout)
+		assert.deepEqual(output.findings.map((finding) => finding.severity), ["warning"])
+		assert.equal(output.omittedFindings, 1)
+		assert.equal(result.status, 1, result.stderr)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI --max-findings rejects values that are not positive integers", () => {
+	for (const args of [["0"], ["-1"], ["1.5"], ["abc"], [""], []]) {
+		const result = spawnSync(process.execPath, [cli, "--max-findings", ...args], { encoding: "utf8" })
+		assert.equal(result.status, 2, `Expected exit 2 for ${JSON.stringify(args)}`)
+		assert.match(result.stderr, /--max-findings requires a positive integer/)
+	}
+})
+
+// spawnSync always pipes stdout, so a terminal is simulated with a preload.
+function runColour(args, { tty = true, env = {} } = {}) {
+	const preload = tty ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []
+	const base = { ...process.env }
+	delete base.NO_COLOR
+	delete base.GITHUB_ACTIONS
+	return spawnSync(process.execPath, [...preload, cli, ...args], { encoding: "utf8", env: { ...base, ...env } })
+}
+
+test("CLI colours the text report on a terminal only", () => {
+	const terminal = runColour([brokenExample])
+	assert.equal(terminal.status, 1, terminal.stderr)
+	assert.ok(terminal.stdout.includes("\x1b[31merror\x1b[0m"), terminal.stdout)
+
+	const piped = runColour([brokenExample], { tty: false })
+	assert.equal(piped.status, 1, piped.stderr)
+	assert.ok(!piped.stdout.includes("\x1b"), piped.stdout)
+})
+
+test("CLI turns colour off for --no-color and NO_COLOR", () => {
+	for (const options of [{ args: ["--no-color"] }, { env: { NO_COLOR: "1" } }, { env: { NO_COLOR: "" } }]) {
+		const result = runColour([...(options.args ?? []), brokenExample], { env: options.env })
+		assert.equal(result.status, 1, result.stderr)
+		assert.ok(!result.stdout.includes("\x1b"), result.stdout)
+	}
+})
+
+test("CLI never writes escape codes to JSON, Markdown or an --out file", () => {
+	for (const args of [["--json"], ["--markdown"], ["--format", "github"]]) {
+		const result = runColour([...args, brokenExample])
+		assert.equal(result.status, 1, result.stderr)
+		assert.ok(!result.stdout.includes("\x1b"), result.stdout)
+	}
+
+	const dir = mkdtempSync(join(tmpdir(), "codepact-colour-"))
+	try {
+		const out = join(dir, "report.txt")
+		const result = runColour(["--out", out, brokenExample])
+		assert.equal(result.status, 1, result.stderr)
+		assert.ok(!readFileSync(out, "utf8").includes("\x1b"))
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})

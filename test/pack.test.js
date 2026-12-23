@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { execFileSync, spawnSync } from "node:child_process"
@@ -103,6 +103,25 @@ assert.equal(compareBaseline(findings, baseline).accepted, 1)
 			encoding: "utf8",
 		})
 		assert.equal(result.status, 0, result.stderr)
+
+		// Exercise the installed bin shim in a path with spaces, not the source
+		// file or npx's registry fallback.
+		const cliDir = join(tempDir, "consumer with spaces")
+		renameSync(consumerDir, cliDir)
+		const bin = join(cliDir, "node_modules", ".bin", process.platform === "win32" ? "codepact.cmd" : "codepact")
+		writeFileSync(join(cliDir, "clean.rs"), "#[contracterror]\npub enum Error { A = 100 }\n")
+		writeFileSync(join(cliDir, "broken.rs"), "#[contracterror]\npub enum Error { A = 100, B = 100 }\n")
+		for (const [fixture, expected] of [["clean.rs", 0], ["broken.rs", 1]]) {
+			const command = process.platform === "win32" ? process.env.ComSpec || "cmd.exe" : bin
+			const args = process.platform === "win32" ? ["/d", "/s", "/c", `""${bin}" ${fixture}"`] : [fixture]
+			// cmd.exe /s /c needs the outer quotes preserved exactly. Node's
+			// default Windows argument escaping would escape those quotes instead.
+			const cli = spawnSync(command, args, {
+				cwd: cliDir, encoding: "utf8", env: npmEnv,
+				windowsVerbatimArguments: process.platform === "win32",
+			})
+			assert.equal(cli.status, expected, `${fixture}: ${cli.stdout} ${cli.stderr} ${cli.error || ""}`)
+		}
 	} finally {
 		rmSync(tempDir, { recursive: true, force: true })
 	}
