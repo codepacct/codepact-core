@@ -8,6 +8,8 @@ published.
 
 ### Added
 
+- The text report colours errors red and warnings yellow on a terminal.
+  `NO_COLOR` and `--no-color` turn it off.
 - `--max-findings <n>` caps the findings printed and reports how many were
   omitted. The counts and exit code still cover every finding.
 

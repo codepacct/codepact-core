@@ -30,6 +30,7 @@ Options:
   --max-findings <n> Print at most <n> findings; the exit code still covers all.
   --require-enums    Fail if no #[contracterror] enums are found.
   --strict           Treat warnings as failures.
+  --no-color         Never colour the text report. NO_COLOR does the same.
   --write-baseline <file>  Record current findings as accepted.
   --baseline <file>  Report and fail only on findings not in the baseline.
   --                 Treat every later argument as a path, even if it starts with a hyphen.
@@ -55,6 +56,7 @@ function parseArguments(argv) {
 		json: false,
 		markdown: false,
 		summary: false,
+		noColor: false,
 		format: null,
 		out: null,
 		config: null,
@@ -94,6 +96,9 @@ function parseArguments(argv) {
 				options.format = validateFormat(value)
 				break
 			}
+			case "--no-color":
+				options.noColor = true
+				break
 			case "--require-enums":
 				options.requireEnums = true
 				break
@@ -282,11 +287,14 @@ function main() {
 	const listed = maxFindings === null ? findings : findings.slice(0, maxFindings)
 	const omitted = findings.length - listed.length
 
+	// Colour is for a person at a terminal: never for files, pipes or other formats.
+	const color = (format === null || format === "text") && !options.noColor && !options.out && process.env.NO_COLOR === undefined && process.stdout.isTTY === true
+
 	let output
 	if (options.summary) output = `${enums.length} enum(s), ${counts.errors} error(s), ${counts.warnings} warning(s).`
 	else if (format === "json") output = JSON.stringify({ enums, findings: listed, ...(omitted > 0 ? { omittedFindings: omitted } : {}), ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
 	else {
-		output = format === "markdown" ? toMarkdown(enums, findings, { maxFindings }) : toText(enums, findings, { maxFindings })
+		output = format === "markdown" ? toMarkdown(enums, findings, { maxFindings }) : toText(enums, findings, { maxFindings, color })
 		if (baselineStatus) {
 			const message = `Baseline: ${baselineStatus.accepted} accepted, ${baselineStatus.stale.length} stale` +
 				(baselineStatus.written === undefined ? "." : `; ${baselineStatus.written} recorded.`)

@@ -2,16 +2,21 @@
 
 import { summarize } from "./analyze.js"
 
+const SEVERITY_COLOURS = { error: "\x1b[31m", warning: "\x1b[33m" }
+const RESET = "\x1b[0m"
+
 /**
  * Human readable output for a terminal.
  *
  * `maxFindings` caps the findings listed; the counts always cover all of them.
+ * `color` paints the severity label red for errors and yellow for warnings. The
+ * caller decides when that is appropriate, so it is off by default.
  *
  * @param {import("./parse.js").ErrorEnum[]} enums
  * @param {import("./analyze.js").Finding[]} findings
- * @param {{ maxFindings?: number | null }} [options]
+ * @param {{ maxFindings?: number | null, color?: boolean }} [options]
  */
-export function toText(enums, findings, { maxFindings = null } = {}) {
+export function toText(enums, findings, { maxFindings = null, color = false } = {}) {
 	const listed = maxFindings === null ? findings : findings.slice(0, maxFindings)
 	const omitted = findings.length - listed.length
 	const lines = []
@@ -33,7 +38,9 @@ export function toText(enums, findings, { maxFindings = null } = {}) {
 	if (unresolved > 0) lines.push(`${unresolved} explicit discriminant(s) could not be resolved and were not checked.`, "")
 
 	for (const finding of listed) {
-		lines.push(`${finding.severity}: ${finding.file}:${finding.line}  [${finding.rule}]`)
+		const colour = color ? SEVERITY_COLOURS[finding.severity] : undefined
+		const severity = colour ? `${colour}${finding.severity}${RESET}` : finding.severity
+		lines.push(`${severity}: ${finding.file}:${finding.line}  [${finding.rule}]`)
 		lines.push(`  ${finding.message}`)
 	}
 

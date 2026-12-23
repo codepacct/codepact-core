@@ -42,6 +42,7 @@ resolved real path so enums are never counted twice.
 | `--config <file>` | none | Path to a JSON configuration file with `ranges` and/or `ignore` keys. See [`docs/CONFIG.md`](CONFIG.md). |
 | `--max-findings <n>` | none | Print at most `<n>` findings, in the usual order, and report how many were omitted. `<n>` must be a positive integer. The counts and exit code still cover every finding. |
 | `--require-enums` | `false` | Fail with exit code `1` if no `#[contracterror]` enums are found across the scanned paths. |
+| `--no-color` | `false` | Never colour the text report. Colour is otherwise used when stdout is a terminal and `NO_COLOR` is not set. |
 | `--strict` | `false` | Treat warnings as failures (exit code `1`). |
 | `--write-baseline <file>` | none | Record current findings as an accepted baseline JSON file and exit `0`. Fails with exit code `2` if `<file>` already exists. Cannot be combined with `--baseline`. |
 | `--baseline <file>` | none | Compare current findings against a recorded baseline file, reporting and failing only on findings not in the baseline. Cannot be combined with `--write-baseline`. |

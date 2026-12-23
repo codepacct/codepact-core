@@ -633,3 +633,48 @@ test("CLI --max-findings rejects values that are not positive integers", () => {
 		assert.match(result.stderr, /--max-findings requires a positive integer/)
 	}
 })
+
+// spawnSync always pipes stdout, so a terminal is simulated with a preload.
+function runColour(args, { tty = true, env = {} } = {}) {
+	const preload = tty ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []
+	const base = { ...process.env }
+	delete base.NO_COLOR
+	delete base.GITHUB_ACTIONS
+	return spawnSync(process.execPath, [...preload, cli, ...args], { encoding: "utf8", env: { ...base, ...env } })
+}
+
+test("CLI colours the text report on a terminal only", () => {
+	const terminal = runColour([brokenExample])
+	assert.equal(terminal.status, 1, terminal.stderr)
+	assert.ok(terminal.stdout.includes("\x1b[31merror\x1b[0m"), terminal.stdout)
+
+	const piped = runColour([brokenExample], { tty: false })
+	assert.equal(piped.status, 1, piped.stderr)
+	assert.ok(!piped.stdout.includes("\x1b"), piped.stdout)
+})
+
+test("CLI turns colour off for --no-color and NO_COLOR", () => {
+	for (const options of [{ args: ["--no-color"] }, { env: { NO_COLOR: "1" } }, { env: { NO_COLOR: "" } }]) {
+		const result = runColour([...(options.args ?? []), brokenExample], { env: options.env })
+		assert.equal(result.status, 1, result.stderr)
+		assert.ok(!result.stdout.includes("\x1b"), result.stdout)
+	}
+})
+
+test("CLI never writes escape codes to JSON, Markdown or an --out file", () => {
+	for (const args of [["--json"], ["--markdown"], ["--format", "github"]]) {
+		const result = runColour([...args, brokenExample])
+		assert.equal(result.status, 1, result.stderr)
+		assert.ok(!result.stdout.includes("\x1b"), result.stdout)
+	}
+
+	const dir = mkdtempSync(join(tmpdir(), "codepact-colour-"))
+	try {
+		const out = join(dir, "report.txt")
+		const result = runColour(["--out", out, brokenExample])
+		assert.equal(result.status, 1, result.stderr)
+		assert.ok(!readFileSync(out, "utf8").includes("\x1b"))
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
