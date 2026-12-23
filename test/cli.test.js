@@ -581,3 +581,55 @@ test("--out files end with exactly one newline for JSON and Markdown outputs", (
 		rmSync(dir, { recursive: true, force: true })
 	}
 })
+
+test("CLI --max-findings caps the printed findings in order and reports the omitted count", () => {
+	const env = { ...process.env, GITHUB_ACTIONS: "" }
+	const run = (...args) => spawnSync(process.execPath, [cli, ...args, brokenExample], { env, encoding: "utf8" })
+	const all = JSON.parse(run("--json").stdout).findings
+	assert.equal(all.length, 3)
+
+	const text = run("--max-findings", "1")
+	assert.equal(text.status, 1, text.stderr)
+	assert.equal(text.stdout.match(/^(?:error|warning): /gm).length, 1)
+	assert.ok(text.stdout.includes(all[0].message))
+	assert.match(text.stdout, /2 error\(s\), 1 warning\(s\)\. 2 finding\(s\) omitted\.\n$/)
+
+	const json = JSON.parse(run("--json", "--max-findings", "2").stdout)
+	assert.deepEqual(json.findings, all.slice(0, 2))
+	assert.equal(json.omittedFindings, 1)
+
+	const markdown = run("--markdown", "--max-findings", "1").stdout
+	assert.equal(markdown.match(/^\| (?:error|warning) \|/gm).length, 1)
+	assert.match(markdown, /^2 finding\(s\) omitted\.$/m)
+
+	const github = run("--format", "github", "--max-findings", "1").stdout
+	assert.equal(github.match(/^::(?:error|warning)/gm).length, 1)
+
+	for (const format of ["text", "json", "markdown", "github"]) {
+		assert.equal(run("--format", format, "--max-findings", "3").stdout, run("--format", format).stdout)
+	}
+})
+
+test("CLI --max-findings bases the exit code on every finding, not just the printed ones", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-max-findings-"))
+	try {
+		// The warning is reported first, so the error is only among the omitted findings.
+		writeFileSync(join(dir, "a.rs"), "#[contracterror]\npub enum AError { First, Second = 100 }\n")
+		writeFileSync(join(dir, "b.rs"), "#[contracterror]\npub enum BError { Other = 100 }\n")
+		const result = spawnSync(process.execPath, [cli, "--json", "--max-findings", "1", dir], { encoding: "utf8" })
+		const output = JSON.parse(result.stdout)
+		assert.deepEqual(output.findings.map((finding) => finding.severity), ["warning"])
+		assert.equal(output.omittedFindings, 1)
+		assert.equal(result.status, 1, result.stderr)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI --max-findings rejects values that are not positive integers", () => {
+	for (const args of [["0"], ["-1"], ["1.5"], ["abc"], [""], []]) {
+		const result = spawnSync(process.execPath, [cli, "--max-findings", ...args], { encoding: "utf8" })
+		assert.equal(result.status, 2, `Expected exit 2 for ${JSON.stringify(args)}`)
+		assert.match(result.stderr, /--max-findings requires a positive integer/)
+	}
+})
