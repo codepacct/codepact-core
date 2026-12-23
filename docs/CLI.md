@@ -40,6 +40,7 @@ resolved real path so enums are never counted twice.
 | `--format <name>` | `text` | Output format: `text`, `json`, `markdown`, or `github`. Also accepts `--format=<name>`. Cannot be combined with `--json`, `--markdown`, or `--summary`. |
 | `--out <file>` | stdout | Write the report to `<file>` instead of stdout. Cannot point to the same file as `--baseline` or `--write-baseline`. |
 | `--config <file>` | none | Path to a JSON configuration file with `ranges` and/or `ignore` keys. See [`docs/CONFIG.md`](CONFIG.md). |
+| `--max-findings <n>` | none | Print at most `<n>` findings, in the usual order, and report how many were omitted. `<n>` must be a positive integer. The counts and exit code still cover every finding. |
 | `--require-enums` | `false` | Fail with exit code `1` if no `#[contracterror]` enums are found across the scanned paths. |
 | `--strict` | `false` | Treat warnings as failures (exit code `1`). |
 | `--write-baseline <file>` | none | Record current findings as an accepted baseline JSON file and exit `0`. Fails with exit code `2` if `<file>` already exists. Cannot be combined with `--baseline`. |
@@ -55,6 +56,25 @@ cover at least one Rust `#[contracterror]` enum.
 If the combined scan finds none, Codepact writes the usual report, lists the
 scanned paths on stderr, and exits with status `1`. With no paths it scans the
 current directory (`.`). Without the flag, an empty scan succeeds.
+
+### Limit the findings printed
+
+Use `--max-findings <n>` to keep a first run on a large workspace readable:
+
+```bash
+node bin/codepact.js --max-findings 1 examples/broken
+```
+
+The summary counts every finding and says how many were left out:
+
+```text
+2 enum(s), 2 error(s), 1 warning(s). 2 finding(s) omitted.
+```
+
+The cap applies to text, Markdown, JSON and GitHub annotations. JSON output
+gains an `omittedFindings` count when findings are left out. `--summary` prints
+no findings, so its output is unchanged, and `--write-baseline` always records
+every finding.
 
 ### GitHub Actions behavior
 
