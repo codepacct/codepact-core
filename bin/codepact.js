@@ -27,6 +27,7 @@ Options:
   --out <file>       Write the report to a file instead of stdout.
   --config <file>    JSON config with "ranges" and/or "ignore" keys.
   --exclude <glob>   Skip matching directories (repeatable).
+  --max-findings <n> Print at most <n> findings; the exit code still covers all.
   --require-enums    Fail if no #[contracterror] enums are found.
   --strict           Treat warnings as failures.
   --write-baseline <file>  Record current findings as accepted.
@@ -58,6 +59,7 @@ function parseArguments(argv) {
 		out: null,
 		config: null,
 		exclude: [],
+		maxFindings: null,
 		strict: false,
 		requireEnums: false,
 		baseline: null,
@@ -119,6 +121,12 @@ function parseArguments(argv) {
 				const value = argv[++i]
 				if (!value) throw new Error("--exclude requires a directory name or glob")
 				options.exclude.push(value)
+				break
+			}
+			case "--max-findings": {
+				const value = argv[++i]
+				if (!/^[1-9]\d*$/.test(value ?? "")) throw new Error("--max-findings requires a positive integer")
+				options.maxFindings = Number(value)
 				break
 			}
 			case "--config":
@@ -269,12 +277,16 @@ function main() {
 	const format = options.format ?? (options.json ? "json" : options.markdown ? "markdown" : null)
 	const emitGithub = !options.summary && (format === "github" || (format === null && process.env.GITHUB_ACTIONS === "true"))
 	const counts = summarize(findings)
+	// Only the printed list is capped; counts and the exit code use every finding.
+	const { maxFindings } = options
+	const listed = maxFindings === null ? findings : findings.slice(0, maxFindings)
+	const omitted = findings.length - listed.length
 
 	let output
 	if (options.summary) output = `${enums.length} enum(s), ${counts.errors} error(s), ${counts.warnings} warning(s).`
-	else if (format === "json") output = JSON.stringify({ enums, findings, ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
+	else if (format === "json") output = JSON.stringify({ enums, findings: listed, ...(omitted > 0 ? { omittedFindings: omitted } : {}), ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
 	else {
-		output = format === "markdown" ? toMarkdown(enums, findings) : toText(enums, findings)
+		output = format === "markdown" ? toMarkdown(enums, findings, { maxFindings }) : toText(enums, findings, { maxFindings })
 		if (baselineStatus) {
 			const message = `Baseline: ${baselineStatus.accepted} accepted, ${baselineStatus.stale.length} stale` +
 				(baselineStatus.written === undefined ? "." : `; ${baselineStatus.written} recorded.`)
@@ -283,7 +295,7 @@ function main() {
 		}
 	}
 
-	const annotations = emitGithub && findings.length > 0 ? toGithubAnnotations(findings) : ""
+	const annotations = emitGithub && listed.length > 0 ? toGithubAnnotations(listed) : ""
 	if (options.out) {
 		if (statSync(options.out, { throwIfNoEntry: false })?.isDirectory()) {
 			throw new Error(`--out requires a file path. "${options.out}" is a directory.`)
