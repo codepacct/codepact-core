@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 
+import { blankComments } from "../src/index.js"
 import { analyze } from "../src/analyze.js"
 import { parseContractErrors } from "../src/parse.js"
 
@@ -302,6 +303,35 @@ test("nested block comment containing contracterror produces no enum and preserv
 
 	// The variant is on line 11; confirms newlines inside the comment are counted.
 	assert.equal(declarations[0].variants[0].line, 11)
+})
+
+test("blankComments removes nested block comments while preserving line count", () => {
+	const source = [
+		"/*",
+		" * Outer comment start",
+		" * /* inner block",
+		" *    #[contracterror]",
+		" *    pub enum Phantom { A = 1 }",
+		" * end inner */",
+		" * #[contracterror]",
+		" * pub enum StillCommented { B = 2 }",
+		"*/",
+		"#[contracterror]",
+		"pub enum Real {",
+		"    Boom = 7,",
+		"}",
+	].join("\n")
+
+	const blanked = blankComments(source)
+
+	assert.equal(blanked.split("\n").length, source.split("\n").length)
+	assert.equal(blanked.match(/#\[contracterror\]/g)?.length ?? 0, 1)
+	assert.doesNotMatch(blanked, /Phantom|StillCommented/)
+
+	const declarations = parseContractErrors(source, "nested-blank.rs")
+	assert.equal(declarations.length, 1)
+	assert.equal(declarations[0].name, "Real")
+	assert.equal(declarations[0].line, 10)
 })
 
 test("duplicate const declarations make the discriminant unresolved and a single const still resolves", () => {
