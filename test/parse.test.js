@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 
+import { analyze } from "../src/analyze.js"
 import { parseContractErrors } from "../src/parse.js"
 
 test("reads variant names, explicit codes and hexadecimal codes", () => {
@@ -347,4 +348,45 @@ test("seeded parser corpus covers tricky Rust fragments deterministically", () =
 			fragment.syntax,
 		)
 	}
+})
+
+test("reports the same enum, variant, and finding lines for CRLF and LF fixtures", () => {
+	const lines = [
+		"use soroban_sdk::contracterror;",
+		"",
+		"#[contracterror]",
+		"#[repr(u32)]",
+		"pub enum CrlfError {",
+		"    First = 1,",
+		"    Duplicate = 1,",
+		"    Missing,",
+		"}",
+	]
+	const lfSource = lines.join("\n")
+	const crlfSource = lines.join("\r\n")
+
+	const lfDeclarations = parseContractErrors(lfSource, "crlf.rs")
+	const crlfDeclarations = parseContractErrors(crlfSource, "crlf.rs")
+
+	assert.equal(crlfDeclarations.length, 1)
+	assert.equal(crlfDeclarations[0].name, "CrlfError")
+	assert.equal(crlfDeclarations[0].line, 3)
+	assert.deepEqual(
+		crlfDeclarations[0].variants.map((variant) => [variant.name, variant.value, variant.line]),
+		[
+			["First", 1, 6],
+			["Duplicate", 1, 7],
+			["Missing", null, 8],
+		],
+	)
+	assert.deepEqual(crlfDeclarations, lfDeclarations)
+
+	const lfFindings = analyze(lfDeclarations)
+	const crlfFindings = analyze(crlfDeclarations)
+
+	assert.ok(crlfFindings.length > 0)
+	assert.deepEqual(
+		crlfFindings.map((finding) => [finding.rule, finding.line, finding.message]),
+		lfFindings.map((finding) => [finding.rule, finding.line, finding.message]),
+	)
 })

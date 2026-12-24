@@ -64,6 +64,7 @@ function parseArguments(argv) {
 		exclude: [],
 		maxFindings: null,
 		strict: false,
+		quiet: false,
 		requireEnums: false,
 		failOnUnresolved: false,
 		baseline: null,
@@ -109,6 +110,9 @@ function parseArguments(argv) {
 				break
 			case "--fail-on-unresolved":
 				options.failOnUnresolved = true
+				break
+			case "--quiet":
+				options.quiet = true
 				break
 			case "--baseline":
 				options.baseline = argv[++i]
@@ -301,9 +305,11 @@ function main() {
 	else {
 		output = format === "markdown" ? toMarkdown(enums, findings, { maxFindings }) : toText(enums, findings, { maxFindings, color })
 		if (baselineStatus) {
-			const message = `Baseline: ${baselineStatus.accepted} accepted, ${baselineStatus.stale.length} stale` +
-				(baselineStatus.written === undefined ? "." : `; ${baselineStatus.written} recorded.`)
-			output += `\n\n${message}`
+			if (!options.quiet || !isText) {
+				const message = `Baseline: ${baselineStatus.accepted} accepted, ${baselineStatus.stale.length} stale` +
+					(baselineStatus.written === undefined ? "." : `; ${baselineStatus.written} recorded.`)
+				output += `\n\n${message}`
+			}
 			for (const identity of baselineStatus.stale) process.stderr.write(`Stale: ${JSON.stringify(identity)}\n`)
 		}
 	}
