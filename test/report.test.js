@@ -1,7 +1,26 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
+import { spawnSync } from "node:child_process"
+import { fileURLToPath } from "node:url"
 
 import { toText, toMarkdown, toGithubAnnotations } from "../src/report.js"
+
+test("committed registry example matches generated Markdown", () => {
+	const repository = fileURLToPath(new URL("..", import.meta.url))
+	const cli = fileURLToPath(new URL("../bin/codepact.js", import.meta.url))
+	const registry = fileURLToPath(new URL("../examples/registry", import.meta.url))
+	const committed = fileURLToPath(new URL("../examples/registry.md", import.meta.url))
+
+	const result = spawnSync(process.execPath, [cli, registry, "--markdown"], {
+		cwd: repository,
+		encoding: "utf8",
+	})
+
+	assert.equal(result.status, 0, result.stderr)
+	assert.equal(result.stderr, "")
+	assert.equal(result.stdout, readFileSync(committed, "utf8"))
+})
 
 function countUnescapedPipes(line) {
 	let count = 0

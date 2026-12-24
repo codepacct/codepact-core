@@ -80,6 +80,9 @@ node bin/codepact.js -- --generated
 Everything after `--` is a path, even when it starts with `-`. An unknown
 option before `--` still exits `2`.
 
+See the [generated registry example](examples/registry.md), produced from the
+two-enum [registry fixture](examples/registry/).
+
 In GitHub Actions (`GITHUB_ACTIONS=true`), Codepact automatically emits
 `::error` and `::warning` workflow commands alongside the text report unless
 `--json`, `--markdown`, or another `--format` is specified.
