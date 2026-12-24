@@ -99,6 +99,18 @@ test("an implicit discriminant is reported once per variant", () => {
 	assert.equal(findings[0].line, 3)
 })
 
+test("suffixed codes participate in duplicate, collision and range checks", () => {
+	const source = [
+		"#[contracterror]", "enum First { A = 300u32, B = 0x12Cu32, Outside = 450_u32 }",
+		"#[contracterror]", "enum Second { Collision = 300u32 }",
+	].join("\n")
+	const enums = parseContractErrors(source, "codes.rs")
+	const findings = analyze(enums, { ranges: { First: [300, 399] } })
+	for (const rule of ["duplicate-discriminant", "code-collision", "range-violation"]) {
+		assert.ok(findings.some((entry) => entry.rule === rule), rule)
+	}
+})
+
 test("a declared range is enforced", () => {
 	const enums = [
 		declaration("RouterError", "router.rs", [
@@ -176,4 +188,57 @@ test("CLI finds collisions involving constants", async () => {
 		assert.equal(result.status, 1, result.stderr)
 		assert.ok(JSON.parse(result.stdout).findings.some((finding) => finding.rule === "code-collision"))
 	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("misplaced attributes produce suppressible error findings with locations", async () => {
+	const { parseContractErrorItems } = await import("../src/parse.js")
+	const parsed = parseContractErrorItems("#[contracterror]\npub struct Wrong;\n", "wrong.rs")
+	const findings = analyze(parsed.enums, {}, parsed.misplaced)
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].rule, "attribute-misplaced")
+	assert.equal(findings[0].severity, "error")
+	assert.equal(findings[0].line, 1)
+	assert.match(findings[0].message, /struct Wrong/)
+	assert.deepEqual(analyze(parsed.enums, { ignore: ["attribute-misplaced"] }, parsed.misplaced), [])
+	const valid = parseContractErrorItems("#[contracterror]\nenum Right { A = 100 }", "right.rs")
+	assert.deepEqual(analyze(valid.enums, {}, valid.misplaced), [])
+})
+
+test("reports empty contract error enums and respects ignore configuration", () => {
+	const enums = parseContractErrors("// leading comment\n#[contracterror]\nenum Empty { /* no variants */ }\n#[contracterror]\nenum Nonempty { A = 100 }", "errors.rs")
+	const findings = analyze(enums)
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].rule, "empty-enum")
+	assert.equal(findings[0].severity, "warning")
+	assert.equal(findings[0].file, "errors.rs")
+	assert.equal(findings[0].line, 2)
+	assert.match(findings[0].message, /Empty.*no variants/)
+	assert.deepEqual(analyze(enums, { ignore: ["empty-enum"] }), [])
+})
+
+
+test("reports negative and above-u32 discriminants with their variant and line", () => {
+	const enums = parseContractErrors([
+		"#[contracterror]",
+		"enum HostError {",
+		"    Max = 4294967295,",
+		"    TooLarge = 4294967296,",
+		"    Negative = -1,",
+		"}",
+	].join("\n"), "host.rs")
+	const findings = analyze(enums).filter((finding) => finding.rule === "code-out-of-range")
+	assert.deepEqual(findings.map(({ rule, file, line, message }) => ({ rule, file, line, message })), [
+		{
+			rule: "code-out-of-range",
+			file: "host.rs",
+			line: 4,
+			message: "HostError::TooLarge = 4294967296 is outside the u32 range 0-4294967295.",
+		},
+		{
+			rule: "code-out-of-range",
+			file: "host.rs",
+			line: 5,
+			message: "HostError::Negative = -1 is outside the u32 range 0-4294967295.",
+		},
+	])
 })
