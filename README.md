@@ -84,6 +84,10 @@ In GitHub Actions (`GITHUB_ACTIONS=true`), Codepact automatically emits
 `::error` and `::warning` workflow commands alongside the text report unless
 `--json`, `--markdown`, or another `--format` is specified.
 
+In a terminal the text report shows errors in red and warnings in yellow. Colour
+is off when stdout is piped or written with `--out`, when `NO_COLOR` is set, or
+with `--no-color`. JSON, Markdown and GitHub output are never coloured.
+
 Exit codes: `0` clean, `1` findings failed the run, `2` the tool could not run.
 
 See [`docs/CLI.md`](docs/CLI.md) for the full list of flags, defaults, exit
