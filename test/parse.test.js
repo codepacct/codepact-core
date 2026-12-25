@@ -207,6 +207,40 @@ test("handles nested parentheses and commas inside contracterror arguments", () 
 	)
 })
 
+test("recognizes contracterror inside cfg_attr with nested conditions", () => {
+	const source = [
+		'#[cfg_attr(feature = "errors", contracterror)]',
+		"pub enum FeatureError {",
+		"    Nested = 1,",
+		"}",
+		"",
+		'#[cfg_attr(all(feature = "errors", not(test)), soroban_sdk::contracterror(export = false))]',
+		"pub enum NestedError { Value = 0x12C }",
+		"",
+		'#[cfg_attr(any(target_os = "macos", all(unix, not(test))), contracterror(wrapper(enum), mode = (1, 2)))]',
+		"pub enum ConditionalError { Wrapped = 7 }",
+		"",
+		"#[cfg_attr(test, something_else)]",
+		"#[cfg_attr(test, contracterror_extra)]",
+		"#[cfg_attr(contracterror, something_else)]",
+		"pub enum Ignored { Plain = 9 }",
+		"",
+		'#[cfg_attr(feature = "errors", contracterror)]',
+		"pub enum AfterIgnored { Later = 11 }",
+	].join("\n")
+
+	const declarations = parseContractErrors(source, "conditional.rs")
+	assert.deepEqual(
+		declarations.map(({ name, line, variants }) => [name, line, variants.map((v) => [v.name, v.value])]),
+		[
+			["FeatureError", 1, [["Nested", 1]]],
+			["NestedError", 6, [["Value", 300]]],
+			["ConditionalError", 9, [["Wrapped", 7]]],
+			["AfterIgnored", 17, [["Later", 11]]],
+		],
+	)
+})
+
 test("ignores malformed contracterror attributes with arguments and bounds missing enums", () => {
 	const source = [
 		"#[contracterror_extra(export = false)]",

@@ -9,7 +9,7 @@
 
 import { blankComments } from "./comments.js"
 
-const ATTRIBUTE_START = /#\s*\[\s*(?:::\s*)?(?:(?:r#)?[_\p{XID_Start}][_\p{XID_Continue}]*\s*::\s*)*contracterror\s*([\](])/gu
+const ATTRIBUTE_START = /#\s*\[\s*(?:::\s*)?(?:(?:r#)?[_\p{XID_Start}][_\p{XID_Continue}]*\s*::\s*)*(contracterror|cfg_attr)\s*([(\]])/gu
 const IDENT_CHAR = /[A-Za-z0-9_]/
 
 /**
@@ -142,21 +142,77 @@ function findAttribute(source, from) {
 		const match = ATTRIBUTE_START.exec(source)
 		if (!match) return null
 
-		if (match[1] === "]") {
+		const attributeName = match[1]
+		const delimiter = match[2]
+		if (attributeName === "contracterror" && delimiter === "]") {
 			return { index: match.index, end: ATTRIBUTE_START.lastIndex }
 		}
 
-		const closeParen = matchDelimiter(source, ATTRIBUTE_START.lastIndex - 1, "(", ")")
-		if (closeParen !== -1) {
-			const closeBracket = skipWhitespace(source, closeParen + 1)
-			if (source[closeBracket] === "]") {
-				return { index: match.index, end: closeBracket + 1 }
+		if (delimiter === "(") {
+			const openParen = ATTRIBUTE_START.lastIndex - 1
+			const closeParen = matchDelimiter(source, openParen, "(", ")")
+			if (closeParen !== -1) {
+				const closeBracket = skipWhitespace(source, closeParen + 1)
+				if (source[closeBracket] === "]") {
+					const matches =
+						attributeName === "contracterror" ||
+						isCfgAttrContractError(source.slice(openParen + 1, closeParen))
+					if (matches) {
+						return { index: match.index, end: closeBracket + 1 }
+					}
+				}
 			}
 		}
 
 		pos = ATTRIBUTE_START.lastIndex
 	}
 	return null
+}
+
+/** Split a `cfg_attr(...)` argument list without splitting nested conditions. */
+function splitTopLevelCommas(text) {
+	const parts = []
+	let depth = 0
+	let start = 0
+	for (let i = 0; i < text.length; i++) {
+		const ch = text[i]
+		if (ch === "(" || ch === "[" || ch === "{") depth++
+		else if (ch === ")" || ch === "]" || ch === "}") depth--
+		else if (ch === "," && depth === 0) {
+			parts.push(text.slice(start, i))
+			start = i + 1
+		}
+	}
+	parts.push(text.slice(start))
+	return parts
+}
+
+/** Whether one cfg_attr payload is the contracterror attribute, with optional arguments. */
+function isContractErrorMeta(meta) {
+	let rest = meta.slice(skipWhitespace(meta, 0))
+	if (rest.startsWith("::")) rest = rest.slice(2).trimStart()
+
+	const path = /^(?:(?:r#)?[_\p{XID_Start}][_\p{XID_Continue}]*\s*::\s*)*(?:r#)?contracterror(?![_\p{XID_Continue}])/u.exec(rest)
+	if (!path) return false
+
+	rest = rest.slice(path[0].length)
+	rest = rest.slice(skipWhitespace(rest, 0))
+	if (rest === "") return true
+	if (rest[0] !== "(") return false
+
+	const close = matchDelimiter(rest, 0, "(", ")")
+	return close !== -1 && skipWhitespace(rest, close + 1) === rest.length
+}
+
+/**
+ * Whether `cfg_attr(...)` applies contracterror. Only top-level payloads after
+ * the condition count, so a condition or unrelated attribute named similarly
+ * is not mistaken for it.
+ */
+function isCfgAttrContractError(argumentsText) {
+	const parts = splitTopLevelCommas(argumentsText)
+	if (parts.length < 2) return false
+	return parts.slice(1).some(isContractErrorMeta)
 }
 
 function matchDelimiter(source, openAt, open, close) {
