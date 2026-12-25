@@ -44,6 +44,7 @@ resolved real path so enums are never counted twice.
 | `--require-enums` | `false` | Fail with exit code `1` if no `#[contracterror]` enums are found across the scanned paths. |
 | `--no-color` | `false` | Never colour the text report. Colour is otherwise used when stdout is a terminal and `NO_COLOR` is not set. |
 | `--strict` | `false` | Treat warnings as failures (exit code `1`). |
+| `--fail-on-unresolved` | `false` | Fail with exit code `1` if any explicit discriminant cannot be resolved. Works with `--json` and `--markdown`; implicit discriminants remain warnings. |
 | `--write-baseline <file>` | none | Record current findings as an accepted baseline JSON file and exit `0`. Fails with exit code `2` if `<file>` already exists. Cannot be combined with `--baseline`. |
 | `--baseline <file>` | none | Compare current findings against a recorded baseline file, reporting and failing only on findings not in the baseline. Cannot be combined with `--write-baseline`. |
 | `-v`, `--version` | `false` | Print the Codepact version and exit `0`. |
@@ -91,8 +92,8 @@ annotations are still written to stdout.
 
 | Code | Meaning |
 | --- | --- |
-| `0` | Clean run: no errors (and no warnings when `--strict` is set), or `--help`, `--version`, or `--write-baseline` completed. |
-| `1` | A finding failed the run (at least one error, or at least one warning with `--strict`) or required enums were missing (`--require-enums`). |
+| `0` | Clean run: no errors (and no warnings when `--strict` is set), no unresolved discriminants when `--fail-on-unresolved` is set, or `--help`, `--version`, or `--write-baseline` completed. |
+| `1` | A finding failed the run (at least one error, or at least one warning with `--strict`), an explicit discriminant could not be resolved under `--fail-on-unresolved`, or required enums were missing (`--require-enums`). |
 | `2` | Execution error: the tool could not run (unknown or conflicting flags, missing flag argument, invalid config, unreadable path, or `--write-baseline` target already exists). |
 
 ## Examples
@@ -117,6 +118,17 @@ Generate a Markdown registry table of every error code and save it to docs:
 
 ```bash
 node bin/codepact.js contracts/ --markdown --out docs/ERROR_CODES.md
+```
+
+### Unresolved discriminants
+
+Unresolved explicit discriminants are excluded from collision and range checks.
+By default they are reported without failing the run, even under `--strict`.
+Use `--fail-on-unresolved` to fail when any variant uses an expression the
+lexical parser cannot evaluate:
+
+```bash
+node bin/codepact.js contracts/ --fail-on-unresolved
 ```
 
 ### Baseline workflow

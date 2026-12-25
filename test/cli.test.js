@@ -435,6 +435,70 @@ test("CLI rejects invalid and conflicting --format options with exit code 2", ()
 	}
 })
 
+test("CLI --fail-on-unresolved fails only when a discriminant cannot be resolved", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "codepact-unresolved-"))
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const resolvedDir = join(root, "resolved")
+	const unresolvedDir = join(root, "unresolved")
+	const implicitDir = join(root, "implicit")
+	for (const directory of [resolvedDir, unresolvedDir, implicitDir]) mkdirSync(directory)
+
+	writeFileSync(
+		join(resolvedDir, "errors.rs"),
+		[
+			"const BASE: u32 = 100;",
+			"#[contracterror]",
+			"pub enum ResolvedError {",
+			"    First = BASE + 1,",
+			"    Second = BASE + 2,",
+			"}",
+		].join("\n"),
+	)
+	writeFileSync(
+		join(unresolvedDir, "errors.rs"),
+		[
+			"#[contracterror]",
+			"pub enum UnresolvedError {",
+			"    External = shared::CODE,",
+			"    Known = 7,",
+			"}",
+		].join("\n"),
+	)
+	writeFileSync(
+		join(implicitDir, "errors.rs"),
+		[
+			"#[contracterror]",
+			"pub enum ImplicitError {",
+			"    First = 100,",
+			"    Second,",
+			"}",
+		].join("\n"),
+	)
+
+	const run = (args) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" })
+
+	for (const format of [[], ["--json"], ["--markdown"]]) {
+		const name = format[0] ?? "--text"
+		const resolved = run(["--fail-on-unresolved", ...format, resolvedDir])
+		assert.equal(resolved.status, 0, `${name}: ${resolved.stderr}`)
+
+		// Without the flag, an unresolved workspace still reports and exits 0.
+		const baseline = run([...format, unresolvedDir])
+		assert.equal(baseline.status, 0, `${name}: ${baseline.stderr}`)
+		const failed = run(["--fail-on-unresolved", ...format, unresolvedDir])
+		assert.equal(failed.status, 1, `${name}: ${failed.stderr}`)
+		assert.equal(failed.stdout, baseline.stdout, `${name}: flag changed the report`)
+
+		// Implicit discriminants are warnings, not unresolved expressions.
+		const implicit = run(["--fail-on-unresolved", ...format, implicitDir])
+		assert.equal(implicit.status, 0, `${name}: ${implicit.stderr}`)
+	}
+
+	const json = JSON.parse(run(["--fail-on-unresolved", "--json", unresolvedDir]).stdout)
+	assert.equal(json.enums[0].variants[0].valueState, "unresolved")
+	assert.match(run(["--fail-on-unresolved", "--markdown", unresolvedDir]).stdout, /_unresolved_/)
+})
+
 test("--require-enums checks the combined scan and preserves JSON output", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "codepact-empty-"))
 	t.after(() => rmSync(root, { recursive: true, force: true }))

@@ -30,6 +30,7 @@ Options:
   --max-findings <n> Print at most <n> findings; the exit code still covers all.
   --require-enums    Fail if no #[contracterror] enums are found.
   --strict           Treat warnings as failures.
+  --fail-on-unresolved  Fail if any explicit discriminant cannot be resolved.
   --no-color         Never colour the text report. NO_COLOR does the same.
   --write-baseline <file>  Record current findings as accepted.
   --baseline <file>  Report and fail only on findings not in the baseline.
@@ -39,7 +40,7 @@ Options:
 
 Exit codes:
   0  no errors (and no warnings when --strict is set)
-  1  a finding failed the run or required enums were missing
+  1  a finding failed the run, a required enum was missing, or --fail-on-unresolved found an unresolved discriminant
   2  the tool could not run (bad arguments, unreadable file)
 `
 
@@ -65,6 +66,7 @@ function parseArguments(argv) {
 		strict: false,
 		quiet: false,
 		requireEnums: false,
+		failOnUnresolved: false,
 		baseline: null,
 		writeBaseline: null,
 		version: false,
@@ -105,6 +107,9 @@ function parseArguments(argv) {
 				break
 			case "--strict":
 				options.strict = true
+				break
+			case "--fail-on-unresolved":
+				options.failOnUnresolved = true
 				break
 			case "--quiet":
 				options.quiet = true
@@ -326,7 +331,14 @@ function main() {
 		return 1
 	}
 
-	const failed = counts.errors > 0 || (options.strict && counts.warnings > 0)
+	const unresolved = enums.reduce(
+		(count, declaration) => count + declaration.variants.filter((variant) => variant.valueState === "unresolved").length,
+		0,
+	)
+	const failed =
+		counts.errors > 0 ||
+		(options.strict && counts.warnings > 0) ||
+		(options.failOnUnresolved && unresolved > 0)
 	return !options.writeBaseline && failed ? 1 : 0
 }
 
