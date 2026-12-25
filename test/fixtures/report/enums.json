@@ -1,0 +1,11 @@
+[
+  {
+    "name": "Pipe|Error",
+    "file": "contracts/with|pipe\nand-newline.rs",
+    "line": 3,
+    "variants": [
+      { "name": "Known", "value": 7, "line": 5 },
+      { "name": "Unresolved", "value": null, "valueState": "unresolved", "line": 6 }
+    ]
+  }
+]

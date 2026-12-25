@@ -1,6 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
 
 import { toText, toMarkdown, toGithubAnnotations } from "../src/report.js"
 
@@ -159,4 +161,14 @@ test("toText and toMarkdown emit no escape codes unless colour is asked for", ()
 	assert.ok(!toText([], mixedFindings).includes("\x1b"))
 	assert.ok(!toText([], mixedFindings, { color: false }).includes("\x1b"))
 	assert.ok(!toMarkdown([], mixedFindings, { color: true }).includes("\x1b"))
+})
+
+test("toMarkdown matches the committed golden document", () => {
+	const directory = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "report")
+	const read = (name) =>
+		readFileSync(path.join(directory, name), "utf8").replace(/\r\n?/g, "\n")
+	const enums = JSON.parse(read("enums.json"))
+	const findings = JSON.parse(read("findings.json"))
+
+	assert.equal(toMarkdown(enums, findings) + "\n", read("expected.md"))
 })
