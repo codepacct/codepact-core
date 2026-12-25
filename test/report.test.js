@@ -1,5 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 
 import { toText, toMarkdown, toGithubAnnotations } from "../src/report.js"
 
@@ -131,6 +132,15 @@ test("toGithubAnnotations escapes percent signs, line breaks, colons, and commas
 			"::warning::Line A%0DLine B",
 		].join("\n"),
 	)
+})
+
+test("toMarkdown matches the committed golden document", () => {
+	const readFixture = (name) =>
+		readFileSync(new URL(`./fixtures/markdown-golden/${name}`, import.meta.url), "utf8").replace(/\r\n?/g, "\n")
+	const enums = JSON.parse(readFixture("enums.json"))
+	const findings = JSON.parse(readFixture("findings.json"))
+
+	assert.equal(toMarkdown(enums, findings) + "\n", readFixture("expected.md"))
 })
 
 const mixedFindings = [
