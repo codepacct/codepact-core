@@ -88,6 +88,74 @@ When `--out <file>` is used together with `--format github` (or automatic
 GitHub Actions detection), the report is written to `<file>` and the workflow
 annotations are still written to stdout.
 
+## JSON output schema
+
+When `--json` or `--format json` is passed, Codepact writes one JSON object to
+stdout (or `--out <file>`).
+
+### Top-level object
+
+| Field | Type | Presence | Description |
+| --- | --- | --- | --- |
+| `enums` | `ErrorEnum[]` | Always | Every parsed `#[contracterror]` enum across the scanned paths. |
+| `findings` | `Finding[]` | Always | Findings to report, after `--baseline` filtering and `--max-findings` capping. |
+| `omittedFindings` | `number` | Only when `--max-findings` omits at least one finding | Number of findings excluded from `findings` by `--max-findings`. |
+| `baseline` | `BaselineStatus` | Only when `--baseline` or `--write-baseline` is passed | Summary of baseline recording or comparison. |
+
+### `ErrorEnum` and `Variant`
+
+| Object | Field | Type | Presence | Description |
+| --- | --- | --- | --- | --- |
+| `ErrorEnum` | `name` | `string` | Always | Rust enum identifier. |
+| `ErrorEnum` | `file` | `string` | Always | Path relative to the current working directory (or the input path when equal). |
+| `ErrorEnum` | `line` | `number` | Always | 1-based line number of the `#[contracterror]` attribute. |
+| `ErrorEnum` | `variants` | `Variant[]` | Always | Variants declared inside the enum body. |
+| `Variant` | `name` | `string` | Always | Variant identifier. |
+| `Variant` | `value` | `number \| null` | Always | Resolved numeric discriminant, or `null` when implicit or unresolved. |
+| `Variant` | `valueState` | `"unresolved"` | Only when an explicit expression cannot be resolved | Distinguishes an unresolved explicit expression from an implicit variant. |
+| `Variant` | `line` | `number` | Always | 1-based line number of the variant declaration. |
+
+### `Finding`
+
+| Field | Type | Presence | Description |
+| --- | --- | --- | --- |
+| `rule` | `string` | Always | Rule id from `RULES` (see [`docs/RULES.md`](RULES.md)). |
+| `severity` | `"error" \| "warning"` | Always | Severity of the finding. |
+| `file` | `string` | Always | Path associated with the finding. |
+| `line` | `number` | Always | 1-based line number where the finding is reported. |
+| `identity` | `string[]` | Always | Stable, line-independent identity used by baselines (see below). |
+| `message` | `string` | Always | Human-readable explanation. |
+
+### Finding identity
+
+`identity` is a non-empty array of non-empty strings with at least 3 elements.
+The first element is always the `rule` id. Line numbers are deliberately
+excluded so moving lines inside a file does not invalidate a recorded baseline.
+Two findings with the same `identity` in one run are rejected as ambiguous when
+creating or comparing a baseline.
+
+| Rule | `identity` elements |
+| --- | --- |
+| `empty-enum` | `["empty-enum", file, enumName]` |
+| `attribute-misplaced` | `["attribute-misplaced", file, kind, name]` |
+| `code-out-of-range` | `["code-out-of-range", file, enumName, variantName, String(value)]` |
+| `duplicate-discriminant` | `["duplicate-discriminant", file, enumName, variantName, previousVariantName, String(value)]` |
+| `code-collision` | `["code-collision", sideAJson, sideBJson]` (sorted; each side is JSON of `[file, enumName, [[String(value), sortedVariantNames], ...]]`) |
+| `range-violation` | `["range-violation", file, enumName, variantName, String(value), String(low), String(high)]` |
+| `range-overlap` | `["range-overlap", sideAJson, sideBJson]` (sorted; each side is JSON of `[file, enumName, min, max]`) |
+| `implicit-discriminant` | `["implicit-discriminant", file, enumName, variantName]` |
+
+### `BaselineStatus`
+
+| Field | Type | Presence | Description |
+| --- | --- | --- | --- |
+| `written` | `number` | Only with `--write-baseline` | Number of unique finding identities written to the baseline file. |
+| `accepted` | `number` | Always (when `baseline` is present) | Number of current findings matched by the baseline (`0` for `--write-baseline`). |
+| `stale` | `string[][]` | Always (when `baseline` is present) | Sorted baseline identities no longer present in the current scan (`[]` for `--write-baseline`). |
+
+The baseline file written by `--write-baseline` contains `{ "version": 1, "findings": string[][] }`
+with sorted `identity` arrays.
+
 ## Exit codes
 
 | Code | Meaning |
