@@ -742,3 +742,56 @@ test("CLI never writes escape codes to JSON, Markdown or an --out file", () => {
 		rmSync(dir, { recursive: true, force: true })
 	}
 })
+
+test("CLI JSON findings include enum and variant when applicable and omit them otherwise", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-enum-variant-"))
+	try {
+		writeFileSync(
+			join(dir, "errors.rs"),
+			[
+				"#[contracterror]",
+				"pub struct NotAnEnum;",
+				"",
+				"#[contracterror]",
+				"pub enum EmptyError {}",
+				"",
+				"#[contracterror]",
+				"pub enum AlphaError { First = 10, Implicit }",
+				"",
+				"#[contracterror]",
+				"pub enum BetaError { Collide = 10, Dup = 10 }",
+			].join("\n"),
+		)
+
+		const result = spawnSync(process.execPath, [cli, "--json", dir], { encoding: "utf8" })
+		assert.equal(result.status, 1, result.stderr)
+		const { findings } = JSON.parse(result.stdout)
+
+		const misplaced = findings.find((f) => f.rule === "attribute-misplaced")
+		assert.ok(misplaced)
+		assert.equal("enum" in misplaced, false)
+		assert.equal("variant" in misplaced, false)
+
+		const empty = findings.find((f) => f.rule === "empty-enum")
+		assert.ok(empty)
+		assert.equal(empty.enum, "EmptyError")
+		assert.equal("variant" in empty, false)
+
+		const implicit = findings.find((f) => f.rule === "implicit-discriminant")
+		assert.ok(implicit)
+		assert.equal(implicit.enum, "AlphaError")
+		assert.equal(implicit.variant, "Implicit")
+
+		const dup = findings.find((f) => f.rule === "duplicate-discriminant")
+		assert.ok(dup)
+		assert.equal(dup.enum, "BetaError")
+		assert.equal(dup.variant, "Dup")
+
+		const collision = findings.find((f) => f.rule === "code-collision")
+		assert.ok(collision)
+		assert.equal(collision.enum, "BetaError")
+		assert.equal(collision.variant, "Collide")
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})

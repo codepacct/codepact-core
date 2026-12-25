@@ -49,6 +49,8 @@ test("points a cross-enum collision to the variant that defines the shared code"
 		severity: "error",
 		file: "factory.rs",
 		line: 3,
+		enum: "FactoryError",
+		variant: "NotInitialized",
 		message: "RouterError (router.rs) and FactoryError (factory.rs) both define code 300. " +
 			"A caller that only sees the numeric code cannot tell which contract rejected the call.",
 	})
