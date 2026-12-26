@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -75,6 +75,26 @@ test("CLI requires --out to name a file", (t) => {
 	assert.equal(directory.status, 2, directory.stderr)
 	assert.ok(directory.stderr.includes(dir), directory.stderr)
 	assert.match(directory.stderr, /--out requires a file path/)
+	assert.match(directory.stderr, /is a directory/)
+
+	const relativeDirectory = spawnSync(process.execPath, [cli, "--out", ".", cleanExample], {
+		cwd: dir,
+		encoding: "utf8",
+	})
+	assert.equal(relativeDirectory.status, 2, relativeDirectory.stderr)
+	assert.match(relativeDirectory.stderr, /--out requires a file path/)
+	assert.ok(relativeDirectory.stderr.includes('"."'), relativeDirectory.stderr)
+
+	// --out is validated before scanning or writing other outputs.
+	const baseline = join(dir, "codepact.baseline.json")
+	const beforeSideEffects = spawnSync(
+		process.execPath,
+		[cli, "--out", dir, "--write-baseline", baseline, cleanExample],
+		{ encoding: "utf8" },
+	)
+	assert.equal(beforeSideEffects.status, 2, beforeSideEffects.stderr)
+	assert.match(beforeSideEffects.stderr, /--out requires a file path/)
+	assert.equal(existsSync(baseline), false, "an invalid --out must not create the baseline file")
 
 	const path = join(dir, "report.json")
 	const file = spawnSync(process.execPath, [cli, "--json", "--out", path, cleanExample], { encoding: "utf8" })
