@@ -161,7 +161,10 @@ test("stale baseline entries go to stderr in text mode while stdout keeps the su
 })
 
 test("--quiet leaves the summary and baseline lines out of the text report only", (t) => {
-	const { run } = fixture(t)
+	const { dir } = fixture(t)
+	// GitHub Actions adds annotations to the text report.
+	const env = { ...process.env, GITHUB_ACTIONS: "" }
+	const run = (...args) => spawnSync(process.execPath, [cli, "input.rs", ...args], { cwd: dir, encoding: "utf8", env })
 	const counts = /\d+ enum\(s\)/
 	const loud = run()
 	const quiet = run("--quiet")
