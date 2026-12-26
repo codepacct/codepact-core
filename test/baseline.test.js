@@ -159,3 +159,33 @@ test("stale baseline entries go to stderr in text mode while stdout keeps the su
 	assert.equal(jsonRun.stderr, "")
 	assert.equal(JSON.parse(jsonRun.stdout).baseline.stale.length, 2)
 })
+
+test("--quiet leaves the summary and baseline lines out of the text report only", (t) => {
+	const { dir } = fixture(t)
+	// GitHub Actions adds annotations to the text report.
+	const env = { ...process.env, GITHUB_ACTIONS: "" }
+	const run = (...args) => spawnSync(process.execPath, [cli, "input.rs", ...args], { cwd: dir, encoding: "utf8", env })
+	const counts = /\d+ enum\(s\)/
+	const loud = run()
+	const quiet = run("--quiet")
+	assert.equal(quiet.status, loud.status)
+	assert.doesNotMatch(quiet.stdout, counts)
+	assert.equal(loud.stdout.replace(/\n\n\d+ enum\(s\).*\n$/, "\n"), quiet.stdout)
+
+	const written = run("--quiet", "--write-baseline", "b.json")
+	assert.equal(written.status, 0, written.stderr)
+	assert.equal(written.stdout, quiet.stdout)
+
+	const compared = run("--quiet", "--baseline", "b.json")
+	assert.equal(compared.status, 0, compared.stderr)
+	assert.match(compared.stdout, /^A {2}\(input\.rs:1\)/)
+	assert.doesNotMatch(compared.stdout, counts)
+	assert.doesNotMatch(compared.stdout, /Baseline:/)
+
+	for (const format of ["--json", "--markdown"]) {
+		const expected = run("--baseline", "b.json", format)
+		const actual = run("--quiet", "--baseline", "b.json", format)
+		assert.equal(actual.stdout, expected.stdout)
+		assert.equal(actual.status, expected.status)
+	}
+})

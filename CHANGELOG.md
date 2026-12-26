@@ -15,6 +15,8 @@ published.
 
 ### Fixed
 
+- `--quiet` no longer crashes with `--baseline` or `--write-baseline`, and it
+  leaves out the summary line as intended.
 - Config validation now rejects Rust strict and reserved keywords (such as
   `enum`, `type`, `self`, `Self`, `crate`, `super` and `gen`) and a lone `_`
   as `ranges` keys, since they can never name an enum.

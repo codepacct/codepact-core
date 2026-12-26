@@ -29,6 +29,7 @@ Options:
   --exclude <glob>   Skip matching directories (repeatable).
   --max-findings <n> Print at most <n> findings; the exit code still covers all.
   --require-enums    Fail if no #[contracterror] enums are found.
+  --quiet            Leave the summary and baseline lines out of the text report.
   --strict           Treat warnings as failures.
   --fail-on-unresolved  Fail if any explicit discriminant cannot be resolved.
   --no-color         Never colour the text report. NO_COLOR does the same.
@@ -297,13 +298,14 @@ function main() {
 	const omitted = findings.length - listed.length
 
 	// Colour is for a person at a terminal: never for files, pipes or other formats.
-	const color = (format === null || format === "text") && !options.noColor && !options.out && process.env.NO_COLOR === undefined && process.stdout.isTTY === true
+	const isText = format === null || format === "text"
+	const color = isText && !options.noColor && !options.out && process.env.NO_COLOR === undefined && process.stdout.isTTY === true
 
 	let output
 	if (options.summary) output = `${enums.length} enum(s), ${counts.errors} error(s), ${counts.warnings} warning(s).`
 	else if (format === "json") output = JSON.stringify({ enums, findings: listed, ...(omitted > 0 ? { omittedFindings: omitted } : {}), ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
 	else {
-		output = format === "markdown" ? toMarkdown(enums, findings, { maxFindings }) : toText(enums, findings, { maxFindings, color })
+		output = format === "markdown" ? toMarkdown(enums, findings, { maxFindings }) : toText(enums, findings, { maxFindings, color, summary: !options.quiet })
 		if (baselineStatus) {
 			if (!options.quiet || !isText) {
 				const message = `Baseline: ${baselineStatus.accepted} accepted, ${baselineStatus.stale.length} stale` +
