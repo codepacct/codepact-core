@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { spawnSync } from "node:child_process"
@@ -26,6 +26,7 @@ test("CLI reports --help with usage and exit code 0", () => {
 		const result = spawnSync(process.execPath, [cli, flag], { encoding: "utf8" })
 		assert.equal(result.status, 0, result.stderr)
 		assert.match(result.stdout, /codepact \[options\]/)
+		assert.match(result.stdout, /^\s+--\s+Treat every later argument as a path/m)
 		assert.equal(result.stderr, "")
 	}
 })
@@ -146,27 +147,45 @@ test("CLI exits 2 on bad arguments, unreadable paths, and malformed config files
 test("CLI treats everything after -- as a path", () => {
 	const dir = mkdtempSync(join(tmpdir(), "codepact-ddash-"))
 	try {
+		const enumSource = [
+			"#[contracterror]",
+			"#[derive(Copy, Clone, Debug, Eq, PartialEq)]",
+			"#[repr(u32)]",
+			"pub enum DashedError {",
+			"    Missing = 700,",
+			"    Duplicated = 700,",
+			"}",
+			"",
+		].join("\n")
 		const dashed = join(dir, "--clean")
 		mkdirSync(dashed)
-		writeFileSync(
-			join(dashed, "errors.rs"),
-			[
-				"#[contracterror]",
-				"#[derive(Copy, Clone, Debug, Eq, PartialEq)]",
-				"#[repr(u32)]",
-				"pub enum DashedError {",
-				"    Missing = 700,",
-				"    Duplicated = 700,",
-				"}",
-				"",
-			].join("\n"),
-		)
+		writeFileSync(join(dashed, "errors.rs"), enumSource)
 
-		const scanned = spawnSync(process.execPath, [cli, "--", join(dir, "--clean")], { encoding: "utf8" })
+		// Pass a relative path whose name begins with "-" so option parsing would
+		// reject it without the separator.
+		const scanned = spawnSync(process.execPath, [cli, "--", "--clean"], {
+			cwd: dir,
+			encoding: "utf8",
+		})
 		assert.equal(scanned.status, 1, "a collision inside the dashed directory is reported")
 		assert.match(scanned.stdout, /Duplicated/, "the dashed directory is scanned")
 
-		const unknown = spawnSync(process.execPath, [cli, "--not-a-flag", "--", dashed], { encoding: "utf8" })
+		// --help after -- is a path too, not the help flag.
+		const helpDirectory = join(dir, "--help")
+		mkdirSync(helpDirectory)
+		writeFileSync(join(helpDirectory, "errors.rs"), enumSource)
+		const helpAsPath = spawnSync(process.execPath, [cli, "--", "--help"], {
+			cwd: dir,
+			encoding: "utf8",
+		})
+		assert.equal(helpAsPath.status, 1, helpAsPath.stderr)
+		assert.match(helpAsPath.stdout, /Duplicated/, "--help after -- is scanned as a path")
+		assert.doesNotMatch(helpAsPath.stdout, /codepact \[options\]/)
+
+		const unknown = spawnSync(process.execPath, [cli, "--not-a-flag", "--", "--clean"], {
+			cwd: dir,
+			encoding: "utf8",
+		})
 		assert.equal(unknown.status, 2, "a flag before -- is still an error")
 		assert.match(unknown.stderr, /Unknown option/)
 	} finally {
@@ -192,7 +211,9 @@ test("CLI scans qualified attributes and detects collisions", () => {
 })
 
 test("CLI deduplicates repeated, overlapping, and symlinked scan paths", () => {
-	const dir = mkdtempSync(join(tmpdir(), "codepact-dedupe-"))
+	// On macOS, tmpdir() can use /var while cwd resolves through /private/var.
+	// Use one spelling for both absolute scan paths and the spawned cwd.
+	const dir = realpathSync(mkdtempSync(join(tmpdir(), "codepact-dedupe-")))
 	try {
 		const contracts = join(dir, "contracts")
 		mkdirSync(contracts)
@@ -414,6 +435,70 @@ test("CLI rejects invalid and conflicting --format options with exit code 2", ()
 	}
 })
 
+test("CLI --fail-on-unresolved fails only when a discriminant cannot be resolved", (t) => {
+	const root = mkdtempSync(join(tmpdir(), "codepact-unresolved-"))
+	t.after(() => rmSync(root, { recursive: true, force: true }))
+	const resolvedDir = join(root, "resolved")
+	const unresolvedDir = join(root, "unresolved")
+	const implicitDir = join(root, "implicit")
+	for (const directory of [resolvedDir, unresolvedDir, implicitDir]) mkdirSync(directory)
+
+	writeFileSync(
+		join(resolvedDir, "errors.rs"),
+		[
+			"const BASE: u32 = 100;",
+			"#[contracterror]",
+			"pub enum ResolvedError {",
+			"    First = BASE + 1,",
+			"    Second = BASE + 2,",
+			"}",
+		].join("\n"),
+	)
+	writeFileSync(
+		join(unresolvedDir, "errors.rs"),
+		[
+			"#[contracterror]",
+			"pub enum UnresolvedError {",
+			"    External = shared::CODE,",
+			"    Known = 7,",
+			"}",
+		].join("\n"),
+	)
+	writeFileSync(
+		join(implicitDir, "errors.rs"),
+		[
+			"#[contracterror]",
+			"pub enum ImplicitError {",
+			"    First = 100,",
+			"    Second,",
+			"}",
+		].join("\n"),
+	)
+
+	const run = (args) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" })
+
+	for (const format of [[], ["--json"], ["--markdown"]]) {
+		const name = format[0] ?? "--text"
+		const resolved = run(["--fail-on-unresolved", ...format, resolvedDir])
+		assert.equal(resolved.status, 0, `${name}: ${resolved.stderr}`)
+
+		// Without the flag, an unresolved workspace still reports and exits 0.
+		const baseline = run([...format, unresolvedDir])
+		assert.equal(baseline.status, 0, `${name}: ${baseline.stderr}`)
+		const failed = run(["--fail-on-unresolved", ...format, unresolvedDir])
+		assert.equal(failed.status, 1, `${name}: ${failed.stderr}`)
+		assert.equal(failed.stdout, baseline.stdout, `${name}: flag changed the report`)
+
+		// Implicit discriminants are warnings, not unresolved expressions.
+		const implicit = run(["--fail-on-unresolved", ...format, implicitDir])
+		assert.equal(implicit.status, 0, `${name}: ${implicit.stderr}`)
+	}
+
+	const json = JSON.parse(run(["--fail-on-unresolved", "--json", unresolvedDir]).stdout)
+	assert.equal(json.enums[0].variants[0].valueState, "unresolved")
+	assert.match(run(["--fail-on-unresolved", "--markdown", unresolvedDir]).stdout, /_unresolved_/)
+})
+
 test("--require-enums checks the combined scan and preserves JSON output", (t) => {
 	const root = mkdtempSync(join(tmpdir(), "codepact-empty-"))
 	t.after(() => rmSync(root, { recursive: true, force: true }))
@@ -433,4 +518,227 @@ test("--require-enums checks the combined scan and preserves JSON output", (t) =
 	const mixed = scan("--require-enums", root, cleanExample)
 	assert.equal(mixed.status, 0, mixed.stderr)
 	assert.equal(mixed.stderr, "")
+})
+
+test("CLI reports misplaced attributes even when no enums are found", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-misplaced-"))
+	try {
+		const file = join(dir, "wrong.rs")
+		writeFileSync(file, "#[contracterror]\nstruct Wrong;\nenum Unrelated { A = 1 }\n")
+		for (const args of [[], ["--markdown"], ["--json"]]) {
+			const result = spawnSync(process.execPath, [cli, ...args, file], { encoding: "utf8" })
+			assert.equal(result.status, 1, result.stderr)
+			assert.match(result.stdout, /attribute-misplaced/)
+			assert.match(result.stdout, /struct Wrong/)
+		}
+	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("CLI reports empty enums as warnings and accepts the ignore rule", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-empty-enum-"))
+	try {
+		writeFileSync(join(dir, "errors.rs"), "#[contracterror]\nenum Empty {}\n")
+		const config = join(dir, "config.json")
+		writeFileSync(config, JSON.stringify({ ignore: ["empty-enum"] }))
+		const regular = spawnSync(process.execPath, [cli, "--json", dir], { encoding: "utf8" })
+		assert.equal(regular.status, 0, regular.stderr)
+		assert.equal(JSON.parse(regular.stdout).findings[0].rule, "empty-enum")
+		const strict = spawnSync(process.execPath, [cli, "--strict", dir], { encoding: "utf8" })
+		assert.equal(strict.status, 1, strict.stderr)
+		const ignored = spawnSync(process.execPath, [cli, "--json", "--strict", "--config", config, dir], { encoding: "utf8" })
+		assert.equal(ignored.status, 0, ignored.stderr)
+		assert.deepEqual(JSON.parse(ignored.stdout).findings, [])
+	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+
+test("CLI --exclude skips nested directories before reading files", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-exclude-"))
+	try {
+		mkdirSync(join(dir, "contracts", "vendor", "generated"), { recursive: true })
+		writeFileSync(join(dir, "contracts", "ok.rs"), "#[contracterror]\nenum Ok { A = 1 }\n")
+		writeFileSync(join(dir, "contracts", "vendor", "generated", "broken.rs"), "#[contracterror]\nenum Broken { A = 2, B = 2 }\n")
+		const result = spawnSync(process.execPath, [cli, "--json", "--exclude", "vendor/**", join(dir, "contracts")], { encoding: "utf8" })
+		assert.equal(result.status, 0, result.stderr)
+		assert.deepEqual(JSON.parse(result.stdout).enums.map((item) => item.name), ["Ok"])
+	} finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test("CLI scans paths containing spaces with --config and --out", () => {
+	const root = mkdtempSync(join(tmpdir(), "codepact windows path "))
+	try {
+		const workspace = join(root, "contract workspace")
+		mkdirSync(workspace)
+		const source = join(workspace, "errors.rs")
+		const config = join(workspace, "codepact config.json")
+		const output = join(workspace, "codepact report.json")
+		writeFileSync(source, "#[contracterror]\npub enum WindowsPathError { Ok = 100 }\n")
+		writeFileSync(config, JSON.stringify({ ranges: { WindowsPathError: [100, 199] } }))
+
+		const result = spawnSync(
+			process.execPath,
+			[cli, "--json", "--config", config, "--out", output, workspace],
+			{ encoding: "utf8" },
+		)
+		assert.equal(result.status, 0, result.stderr)
+		assert.equal(result.stdout, "")
+		const report = JSON.parse(readFileSync(output, "utf8"))
+		assert.equal(report.enums.length, 1)
+		assert.equal(report.enums[0].name, "WindowsPathError")
+		assert.deepEqual(report.findings, [])
+	} finally {
+		rmSync(root, { recursive: true, force: true })
+	}
+})
+
+test("CLI --summary prints only the single-line counts summary", (t) => {
+	const emptyDir = mkdtempSync(join(tmpdir(), "codepact-summary-empty-"))
+	t.after(() => rmSync(emptyDir, { recursive: true, force: true }))
+
+	const clean = spawnSync(process.execPath, [cli, "--summary", cleanExample], {
+		env: { ...process.env, GITHUB_ACTIONS: "true" },
+		encoding: "utf8",
+	})
+	assert.equal(clean.status, 0, clean.stderr)
+	assert.equal(clean.stderr, "")
+	assert.match(clean.stdout, /^\d+ enum\(s\), 0 error\(s\), 0 warning\(s\)\.\n$/)
+
+	const broken = spawnSync(process.execPath, [cli, "--summary", brokenExample], {
+		env: { ...process.env, GITHUB_ACTIONS: "true" },
+		encoding: "utf8",
+	})
+	assert.equal(broken.status, 1, broken.stderr)
+	assert.equal(broken.stderr, "")
+	assert.match(broken.stdout, /^\d+ enum\(s\), [1-9]\d* error\(s\), \d+ warning\(s\)\.\n$/)
+	assert.doesNotMatch(broken.stdout, /^::(?:error|warning)/m)
+
+	const empty = spawnSync(process.execPath, [cli, "--summary", emptyDir], { encoding: "utf8" })
+	assert.equal(empty.status, 0, empty.stderr)
+	assert.equal(empty.stdout, "0 enum(s), 0 error(s), 0 warning(s).\n")
+
+	for (const args of [
+		["--summary", "--json", cleanExample],
+		["--summary", "--markdown", cleanExample],
+		["--summary", "--format=text", cleanExample],
+	]) {
+		const conflict = spawnSync(process.execPath, [cli, ...args], { encoding: "utf8" })
+		assert.equal(conflict.status, 2, `Expected exit 2 for ${args.join(" ")}`)
+		assert.match(conflict.stderr, /--summary cannot be combined/)
+	}
+})
+
+test("--out files end with exactly one newline for JSON and Markdown outputs", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-newline-"))
+	try {
+		const outJson = join(dir, "report.json")
+		spawnSync(process.execPath, [cli, "--json", "--out", outJson, cleanExample], { encoding: "utf8" })
+		const jsonContent = readFileSync(outJson, "utf8")
+		assert.equal(jsonContent.at(-1), "\n", "JSON output file must end with a newline")
+		assert.notEqual(jsonContent.at(-2), "\n", "JSON output file must not end with a blank line")
+
+		const outMarkdown = join(dir, "registry.md")
+		spawnSync(process.execPath, [cli, "--markdown", "--out", outMarkdown, cleanExample], { encoding: "utf8" })
+		const mdContent = readFileSync(outMarkdown, "utf8")
+		assert.equal(mdContent.at(-1), "\n", "Markdown output file must end with a newline")
+		assert.notEqual(mdContent.at(-2), "\n", "Markdown output file must not end with a blank line")
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI --max-findings caps the printed findings in order and reports the omitted count", () => {
+	const env = { ...process.env, GITHUB_ACTIONS: "" }
+	const run = (...args) => spawnSync(process.execPath, [cli, ...args, brokenExample], { env, encoding: "utf8" })
+	const all = JSON.parse(run("--json").stdout).findings
+	assert.equal(all.length, 3)
+
+	const text = run("--max-findings", "1")
+	assert.equal(text.status, 1, text.stderr)
+	assert.equal(text.stdout.match(/^(?:error|warning): /gm).length, 1)
+	assert.ok(text.stdout.includes(all[0].message))
+	assert.match(text.stdout, /2 error\(s\), 1 warning\(s\)\. 2 finding\(s\) omitted\.\n$/)
+
+	const json = JSON.parse(run("--json", "--max-findings", "2").stdout)
+	assert.deepEqual(json.findings, all.slice(0, 2))
+	assert.equal(json.omittedFindings, 1)
+
+	const markdown = run("--markdown", "--max-findings", "1").stdout
+	assert.equal(markdown.match(/^\| (?:error|warning) \|/gm).length, 1)
+	assert.match(markdown, /^2 finding\(s\) omitted\.$/m)
+
+	const github = run("--format", "github", "--max-findings", "1").stdout
+	assert.equal(github.match(/^::(?:error|warning)/gm).length, 1)
+
+	for (const format of ["text", "json", "markdown", "github"]) {
+		assert.equal(run("--format", format, "--max-findings", "3").stdout, run("--format", format).stdout)
+	}
+})
+
+test("CLI --max-findings bases the exit code on every finding, not just the printed ones", () => {
+	const dir = mkdtempSync(join(tmpdir(), "codepact-max-findings-"))
+	try {
+		// The warning is reported first, so the error is only among the omitted findings.
+		writeFileSync(join(dir, "a.rs"), "#[contracterror]\npub enum AError { First, Second = 100 }\n")
+		writeFileSync(join(dir, "b.rs"), "#[contracterror]\npub enum BError { Other = 100 }\n")
+		const result = spawnSync(process.execPath, [cli, "--json", "--max-findings", "1", dir], { encoding: "utf8" })
+		const output = JSON.parse(result.stdout)
+		assert.deepEqual(output.findings.map((finding) => finding.severity), ["warning"])
+		assert.equal(output.omittedFindings, 1)
+		assert.equal(result.status, 1, result.stderr)
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
+})
+
+test("CLI --max-findings rejects values that are not positive integers", () => {
+	for (const args of [["0"], ["-1"], ["1.5"], ["abc"], [""], []]) {
+		const result = spawnSync(process.execPath, [cli, "--max-findings", ...args], { encoding: "utf8" })
+		assert.equal(result.status, 2, `Expected exit 2 for ${JSON.stringify(args)}`)
+		assert.match(result.stderr, /--max-findings requires a positive integer/)
+	}
+})
+
+// spawnSync always pipes stdout, so a terminal is simulated with a preload.
+function runColour(args, { tty = true, env = {} } = {}) {
+	const preload = tty ? ["--import", "data:text/javascript,process.stdout.isTTY=true"] : []
+	const base = { ...process.env }
+	delete base.NO_COLOR
+	delete base.GITHUB_ACTIONS
+	return spawnSync(process.execPath, [...preload, cli, ...args], { encoding: "utf8", env: { ...base, ...env } })
+}
+
+test("CLI colours the text report on a terminal only", () => {
+	const terminal = runColour([brokenExample])
+	assert.equal(terminal.status, 1, terminal.stderr)
+	assert.ok(terminal.stdout.includes("\x1b[31merror\x1b[0m"), terminal.stdout)
+
+	const piped = runColour([brokenExample], { tty: false })
+	assert.equal(piped.status, 1, piped.stderr)
+	assert.ok(!piped.stdout.includes("\x1b"), piped.stdout)
+})
+
+test("CLI turns colour off for --no-color and NO_COLOR", () => {
+	for (const options of [{ args: ["--no-color"] }, { env: { NO_COLOR: "1" } }, { env: { NO_COLOR: "" } }]) {
+		const result = runColour([...(options.args ?? []), brokenExample], { env: options.env })
+		assert.equal(result.status, 1, result.stderr)
+		assert.ok(!result.stdout.includes("\x1b"), result.stdout)
+	}
+})
+
+test("CLI never writes escape codes to JSON, Markdown or an --out file", () => {
+	for (const args of [["--json"], ["--markdown"], ["--format", "github"]]) {
+		const result = runColour([...args, brokenExample])
+		assert.equal(result.status, 1, result.stderr)
+		assert.ok(!result.stdout.includes("\x1b"), result.stdout)
+	}
+
+	const dir = mkdtempSync(join(tmpdir(), "codepact-colour-"))
+	try {
+		const out = join(dir, "report.txt")
+		const result = runColour(["--out", out, brokenExample])
+		assert.equal(result.status, 1, result.stderr)
+		assert.ok(!readFileSync(out, "utf8").includes("\x1b"))
+	} finally {
+		rmSync(dir, { recursive: true, force: true })
+	}
 })

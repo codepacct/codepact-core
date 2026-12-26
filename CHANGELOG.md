@@ -6,7 +6,18 @@ published.
 
 ## [Unreleased]
 
-No unreleased changes.
+### Added
+
+- The text report colours errors red and warnings yellow on a terminal.
+  `NO_COLOR` and `--no-color` turn it off.
+- `--max-findings <n>` caps the findings printed and reports how many were
+  omitted. The counts and exit code still cover every finding.
+
+### Fixed
+
+- Config validation now rejects Rust strict and reserved keywords (such as
+  `enum`, `type`, `self`, `Self`, `crate`, `super` and `gen`) and a lone `_`
+  as `ranges` keys, since they can never name an enum.
 
 ## [0.2.0] - 2026-11-29
 

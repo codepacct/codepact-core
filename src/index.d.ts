@@ -155,6 +155,20 @@ export declare function parseContractErrors(
   filename?: string,
 ): ContractError[];
 
+/** A recognizable non-enum item bearing #[contracterror]. */
+export interface MisplacedContractError {
+  kind: string;
+  name: string;
+  file: string;
+  line: number;
+}
+
+/** Parse enums and misplaced attributes from Rust source. */
+export declare function parseContractErrorItems(
+  source: string,
+  filename?: string,
+): { enums: ContractError[]; misplaced: MisplacedContractError[] };
+
 /**
  * Analyze parsed enums and produce findings.
  *
@@ -165,6 +179,7 @@ export declare function parseContractErrors(
 export declare function analyze(
   enums: ContractError[],
   config?: Config,
+  misplaced?: MisplacedContractError[],
 ): Finding[];
 
 /**

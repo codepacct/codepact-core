@@ -17,6 +17,21 @@
 
 export const RULES = [
 	{
+		id: "empty-enum",
+		severity: "warning",
+		summary: "A contract error enum has no variants.",
+	},
+	{
+		id: "attribute-misplaced",
+		severity: "error",
+		summary: "The contracterror attribute is attached to a non-enum item.",
+	},
+	{
+		id: "code-out-of-range",
+		severity: "error",
+		summary: "A discriminant cannot cross the Soroban u32 host boundary.",
+	},
+	{
 		id: "duplicate-discriminant",
 		severity: "error",
 		summary: "Two variants of the same enum are assigned the same numeric code.",
@@ -48,14 +63,35 @@ export const RULES = [
  * @param {{ignore?: string[], ranges?: Record<string, [number, number]>}} [config]
  * @returns {Finding[]}
  */
-export function analyze(enums, config = {}) {
+export function analyze(enums, config = {}, misplaced = []) {
 	const ignored = new Set(config.ignore ?? [])
 	const findings = []
 	const report = (finding) => {
 		if (!ignored.has(finding.rule)) findings.push(finding)
 	}
 
+	for (const item of misplaced) {
+		report({
+			rule: "attribute-misplaced",
+			severity: "error",
+			file: item.file,
+			line: item.line,
+			identity: ["attribute-misplaced", item.file, item.kind, item.name],
+			message: `#[contracterror] is attached to ${item.kind}${item.name ? ` ${item.name}` : ""}; it can only be used on an enum.`,
+		})
+	}
+
 	for (const declaration of enums) {
+		if (declaration.variants.length === 0) {
+			report({
+				rule: "empty-enum",
+				identity: ["empty-enum", declaration.file, declaration.name],
+				severity: "warning",
+				file: declaration.file,
+				line: declaration.line,
+				message: `${declaration.name} has no variants and cannot represent a failure. Add an error variant or remove the empty enum.`,
+			})
+		}
 		const seen = new Map()
 
 		for (const variant of declaration.variants) {
@@ -71,6 +107,18 @@ export function analyze(enums, config = {}) {
 						`${declaration.name}::${variant.name} has no explicit discriminant. ` +
 						"Its numeric code depends on declaration order, so inserting a variant " +
 						"above it silently changes the code every client already depends on.",
+				})
+				continue
+			}
+
+			if (variant.value < 0 || variant.value > 0xffffffff) {
+				report({
+					rule: "code-out-of-range",
+					severity: "error",
+					file: declaration.file,
+					line: variant.line,
+					identity: ["code-out-of-range", declaration.file, declaration.name, variant.name, String(variant.value)],
+					message: `${declaration.name}::${variant.name} = ${variant.value} is outside the u32 range 0-4294967295.`,
 				})
 				continue
 			}
