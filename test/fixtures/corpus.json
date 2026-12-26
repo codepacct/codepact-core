@@ -1,0 +1,22 @@
+[
+  {"syntax":"line comment", "source":"// #[contracterror]\n// enum Fake { A = 1 }"},
+  {"syntax":"block comment", "source":"/* #[contracterror]\nenum Fake { A = 1 } */"},
+  {"syntax":"ordinary string", "source":"const S: &str = \"#[contracterror] enum Fake { A = 1 }\";"},
+  {"syntax":"raw string", "source":"const S: &str = r#\"#[contracterror] enum Fake { A = 1 }\"#;"},
+  {"syntax":"character literal", "source":"const C: char = '#';"},
+  {"syntax":"lifetime", "source":"fn borrow<'a>(value: &'a str) -> &'a str { value }"},
+  {"syntax":"simple enum", "source":"#[contracterror]\nenum Simple { A = 1 }", "expected":["Simple"]},
+  {"syntax":"public enum", "source":"#[contracterror]\npub enum Public { A = 2 }", "expected":["Public"]},
+  {"syntax":"qualified attribute", "source":"#[soroban_sdk::contracterror]\nenum Qualified { A = 3 }", "expected":["Qualified"]},
+  {"syntax":"whitespace attribute", "source":"#[ contracterror ]\nenum Spaced { A = 4 }", "expected":["Spaced"]},
+  {"syntax":"attribute arguments", "source":"#[contracterror(note = \"x\")]\nenum Args { A = 5 }", "expected":["Args"]},
+  {"syntax":"per variant attribute", "source":"#[contracterror]\nenum VariantAttr { #[cfg(test)] A = 6 }", "expected":["VariantAttr"]},
+  {"syntax":"hex literal", "source":"#[contracterror]\nenum Hex { A = 0x10 }", "expected":["Hex"]},
+  {"syntax":"u32 suffix", "source":"#[contracterror]\nenum Suffix { A = 10u32 }", "expected":["Suffix"]},
+  {"syntax":"underscore literal", "source":"#[contracterror]\nenum Underscore { A = 1_000 }", "expected":["Underscore"]},
+  {"syntax":"constant expression", "source":"const BASE: u32 = 20;\n#[contracterror]\nenum Constant { A = BASE + 1 }", "expected":["Constant"]},
+  {"syntax":"nested module", "source":"mod inner { #[contracterror] enum Nested { A = 7 } }", "expected":["Nested"]},
+  {"syntax":"two enums", "source":"#[contracterror]\nenum First { A = 1 }\n#[contracterror]\nenum Second { B = 2 }", "expected":["First","Second"]},
+  {"syntax":"trailing comma", "source":"#[contracterror]\nenum Trailing { A = 8, }", "expected":["Trailing"]},
+  {"syntax":"misplaced struct", "source":"#[contracterror]\nstruct NotAnEnum;"}
+]

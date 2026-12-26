@@ -1,0 +1,9 @@
+[
+  {
+    "rule": "code-collision",
+    "severity": "error",
+    "file": "contracts/a|b\nc.rs",
+    "line": 9,
+    "message": "First line\nsecond | line"
+  }
+]

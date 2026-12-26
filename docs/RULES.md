@@ -1,5 +1,40 @@
 # Rules Reference
 
+## `empty-enum`
+
+**Severity:** warning
+
+A `#[contracterror]` enum with no variants cannot represent a failure. Add an error variant or remove the empty enum. Suppress this warning by adding `empty-enum` to the configuration’s `ignore` array.
+
+```rust
+#[contracterror]
+pub enum EmptyError {} // WARNING: no variants
+```
+
+## `attribute-misplaced`
+
+**Severity:** error
+
+`#[contracterror]` only applies to an enum. When it is attached to a recognizable non-enum item, the finding reports its kind and attribute line; move the attribute to an error enum or remove it.
+
+```rust
+#[contracterror]
+pub struct NotAnError; // ERROR: attribute belongs on an enum
+```
+
+## `code-out-of-range`
+
+**Severity:** error
+
+Soroban error codes cross the host boundary as `u32`. A discriminant below `0` or above `4294967295` cannot be returned by the host and is reported with its variant, value, and line.
+
+```rust
+#[contracterror]
+pub enum TokenError {
+    TooLarge = 4294967296, // ERROR: outside the u32 range
+}
+```
+
 ## `duplicate-code`
 
 **Severity:** error
