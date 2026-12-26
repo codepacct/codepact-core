@@ -43,6 +43,7 @@ resolved real path so enums are never counted twice.
 | `--max-findings <n>` | none | Print at most `<n>` findings, in the usual order, and report how many were omitted. `<n>` must be a positive integer. The counts and exit code still cover every finding. |
 | `--require-enums` | `false` | Fail with exit code `1` if no `#[contracterror]` enums are found across the scanned paths. |
 | `--no-color` | `false` | Never colour the text report. Colour is otherwise used when stdout is a terminal and `NO_COLOR` is not set. |
+| `--quiet` | `false` | Leave the summary and `Baseline:` lines out of the text report. Findings, the registry table, stale entries on stderr, `--json`, `--markdown` and exit codes are unchanged. |
 | `--strict` | `false` | Treat warnings as failures (exit code `1`). |
 | `--fail-on-unresolved` | `false` | Fail with exit code `1` if any explicit discriminant cannot be resolved. Works with `--json` and `--markdown`; implicit discriminants remain warnings. |
 | `--write-baseline <file>` | none | Record current findings as an accepted baseline JSON file and exit `0`. Fails with exit code `2` if `<file>` already exists. Cannot be combined with `--baseline`. |
