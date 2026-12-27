@@ -16,7 +16,7 @@ const RESET = "\x1b[0m"
  * @param {import("./analyze.js").Finding[]} findings
  * @param {{ maxFindings?: number | null, color?: boolean }} [options]
  */
-export function toText(enums, findings, { maxFindings = null, color = false } = {}) {
+export function toText(enums, findings, { maxFindings = null, color = false, summary = true } = {}) {
 	const listed = maxFindings === null ? findings : findings.slice(0, maxFindings)
 	const omitted = findings.length - listed.length
 	const lines = []
@@ -43,6 +43,8 @@ export function toText(enums, findings, { maxFindings = null, color = false } = 
 		lines.push(`${severity}: ${finding.file}:${finding.line}  [${finding.rule}]`)
 		lines.push(`  ${finding.message}`)
 	}
+
+	if (!summary) return lines.join("\n").trimEnd()
 
 	const counts = summarize(findings)
 	lines.push("")
