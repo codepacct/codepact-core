@@ -242,3 +242,29 @@ test("reports negative and above-u32 discriminants with their variant and line",
 		},
 	])
 })
+
+test("ignores unresolved duplicate-const variants while reporting resolved collisions", () => {
+	const source = [
+		"const DUP: u32 = 100;",
+		"const DUP: u32 = 200;",
+		"#[contracterror]",
+		"enum First {",
+		"    Ambiguous = DUP,",
+		"    Shared = 100,",
+		"}",
+		"#[contracterror]",
+		"enum Second {",
+		"    Duplicate = 100,",
+		"}",
+	].join("\n")
+
+	const enums = parseContractErrors(source, "ambiguous.rs")
+	assert.equal(enums[0].variants[0].value, null)
+	assert.equal(enums[0].variants[0].valueState, "unresolved")
+
+	const findings = analyze(enums)
+	assert.equal(findings.length, 1)
+	assert.equal(findings[0].rule, "code-collision")
+	assert.match(findings[0].message, /100/)
+	assert.doesNotMatch(findings[0].message, /Ambiguous/)
+})
