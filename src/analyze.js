@@ -11,6 +11,8 @@
  * @property {"error"|"warning"} severity
  * @property {string} file
  * @property {number} line
+ * @property {string} [enum]
+ * @property {string} [variant]
  * @property {string[]} identity Stable, line-independent finding identity.
  * @property {string} message
  */
@@ -89,6 +91,7 @@ export function analyze(enums, config = {}, misplaced = []) {
 				severity: "warning",
 				file: declaration.file,
 				line: declaration.line,
+				enum: declaration.name,
 				message: `${declaration.name} has no variants and cannot represent a failure. Add an error variant or remove the empty enum.`,
 			})
 		}
@@ -103,6 +106,8 @@ export function analyze(enums, config = {}, misplaced = []) {
 					severity: "warning",
 					file: declaration.file,
 					line: variant.line,
+					enum: declaration.name,
+					variant: variant.name,
 					message:
 						`${declaration.name}::${variant.name} has no explicit discriminant. ` +
 						"Its numeric code depends on declaration order, so inserting a variant " +
@@ -117,6 +122,8 @@ export function analyze(enums, config = {}, misplaced = []) {
 					severity: "error",
 					file: declaration.file,
 					line: variant.line,
+					enum: declaration.name,
+					variant: variant.name,
 					identity: ["code-out-of-range", declaration.file, declaration.name, variant.name, String(variant.value)],
 					message: `${declaration.name}::${variant.name} = ${variant.value} is outside the u32 range 0-4294967295.`,
 				})
@@ -131,6 +138,8 @@ export function analyze(enums, config = {}, misplaced = []) {
 					severity: "error",
 					file: declaration.file,
 					line: variant.line,
+					enum: declaration.name,
+					variant: variant.name,
 					message:
 						`${declaration.name}::${variant.name} reuses code ${variant.value}, already ` +
 						`assigned to ${declaration.name}::${previous.name} on line ${previous.line}. ` +
@@ -176,6 +185,8 @@ export function analyze(enums, config = {}, misplaced = []) {
 					severity: "error",
 					file: b.declaration.file,
 					line: collidingVariant.line,
+					enum: b.declaration.name,
+					variant: collidingVariant.name,
 					message:
 						`${a.declaration.name} (${a.declaration.file}) and ${b.declaration.name} ` +
 						`(${b.declaration.file}) both define code${shared.length > 1 ? "s" : ""} ` +
@@ -193,6 +204,7 @@ export function analyze(enums, config = {}, misplaced = []) {
 				severity: "warning",
 				file: b.declaration.file,
 				line: b.declaration.line,
+				enum: b.declaration.name,
 				message:
 					`${a.declaration.name} occupies ${a.min}-${a.max} and ${b.declaration.name} ` +
 					`occupies ${b.min}-${b.max}. The ranges overlap, so the next variant added to ` +
@@ -216,6 +228,8 @@ export function analyze(enums, config = {}, misplaced = []) {
 				severity: "error",
 				file: span.declaration.file,
 				line: variant.line,
+				enum: span.declaration.name,
+				variant: variant.name,
 				message:
 					`${span.declaration.name}::${variant.name} = ${variant.value} falls outside the ` +
 					`range ${low}-${high} declared for ${span.declaration.name}.`,
