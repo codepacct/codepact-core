@@ -166,3 +166,58 @@ Combine strict mode with a config and baseline in CI:
 ```bash
 node bin/codepact.js contracts/ --config codepact.config.json --baseline codepact.baseline.json --strict
 ```
+
+## JSON finding schema
+
+Each entry in the top-level `findings` array emitted by `--json` / `--format json` has the following shape (produced by `analyze()` in `src/analyze.js`):
+
+| Field | Type | Always present | Description |
+| --- | --- | --- | --- |
+| `rule` | `string` | Yes | Rule identifier (e.g. `empty-enum`, `attribute-misplaced`, `duplicate-discriminant`, `code-collision`, `range-violation`, `range-overlap`, `implicit-discriminant`). |
+| `severity` | `"error" \| "warning"` | Yes | Finding severity. Errors always fail the run (exit code `1`); warnings fail when `--strict` is set. |
+| `file` | `string` | Yes | Source file path where the finding was reported. |
+| `line` | `number` | Yes | 1-based line number in `file`. |
+| `identity` | `string[]` | Yes | Stable, line-independent key used by `--baseline` / `--write-baseline` to match accepted findings across line shifts. Validated in `src/baseline.js` to have at least 3 non-empty strings, with `identity[0]` equal to `rule`. |
+| `message` | `string` | Yes | Human-readable explanation of the finding. |
+
+No optional fields are added on individual finding objects; variant-specific findings encode the enum and variant names inside `identity` and `message`.
+
+### `identity` formats by rule
+
+- `empty-enum` (no variant): `["empty-enum", file, enumName]`
+- `attribute-misplaced` (no variant): `["attribute-misplaced", file, itemKind, itemName]`
+- `implicit-discriminant` (with variant): `["implicit-discriminant", file, enumName, variantName]`
+- `duplicate-discriminant` (with variant): `["duplicate-discriminant", file, enumName, variantName, previousVariantName, code]`
+- `range-violation` (with variant): `["range-violation", file, enumName, variantName, code, rangeMin, rangeMax]`
+- `code-collision` (with variants): `["code-collision", sideAJson, sideBJson]` (sorted for order independence)
+- `range-overlap` (enum spans): `["range-overlap", sideAJson, sideBJson]` (sorted for order independence)
+
+Because `line` is excluded from `identity`, moving an enum or variant up or down in a file does not invalidate its baseline entry.
+
+### Finding examples
+
+Without a variant (`empty-enum`):
+
+```json
+{
+  "rule": "empty-enum",
+  "severity": "warning",
+  "file": "contracts/token/src/errors.rs",
+  "line": 3,
+  "identity": ["empty-enum", "contracts/token/src/errors.rs", "EmptyError"],
+  "message": "EmptyError has no variants and cannot represent a failure. Add an error variant or remove the empty enum."
+}
+```
+
+With a variant (`implicit-discriminant`):
+
+```json
+{
+  "rule": "implicit-discriminant",
+  "severity": "warning",
+  "file": "contracts/token/src/errors.rs",
+  "line": 6,
+  "identity": ["implicit-discriminant", "contracts/token/src/errors.rs", "TokenError", "Unauthorized"],
+  "message": "TokenError::Unauthorized has no explicit discriminant. Its numeric code depends on declaration order, so inserting a variant above it silently changes the code every client already depends on."
+}
+```
