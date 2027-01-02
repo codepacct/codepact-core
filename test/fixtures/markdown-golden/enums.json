@@ -1,0 +1,20 @@
+[
+  {
+    "name": "Pipe|Error",
+    "file": "contracts/with|pipe\nand-newline.rs",
+    "line": 3,
+    "variants": [
+      { "name": "Known", "value": 7, "line": 5 },
+      { "name": "Unresolved", "value": null, "valueState": "unresolved", "line": 6 }
+    ]
+  },
+  {
+    "name": "SecondError",
+    "file": "contracts/second.rs",
+    "line": 1,
+    "variants": [
+      { "name": "Later", "value": 200, "line": 3 },
+      { "name": "Earlier", "value": 100, "line": 2 }
+    ]
+  }
+]
