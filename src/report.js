@@ -2,16 +2,26 @@
 
 import { summarize } from "./analyze.js"
 
+const SEVERITY_COLOURS = { error: "\x1b[31m", warning: "\x1b[33m" }
+const RESET = "\x1b[0m"
+
 /**
  * Human readable output for a terminal.
  *
+ * `maxFindings` caps the findings listed; the counts always cover all of them.
+ * `color` paints the severity label red for errors and yellow for warnings. The
+ * caller decides when that is appropriate, so it is off by default.
+ *
  * @param {import("./parse.js").ErrorEnum[]} enums
  * @param {import("./analyze.js").Finding[]} findings
+ * @param {{ maxFindings?: number | null, color?: boolean }} [options]
  */
-export function toText(enums, findings) {
+export function toText(enums, findings, { maxFindings = null, color = false } = {}) {
+	const listed = maxFindings === null ? findings : findings.slice(0, maxFindings)
+	const omitted = findings.length - listed.length
 	const lines = []
 
-	if (enums.length === 0) {
+	if (enums.length === 0 && findings.length === 0) {
 		return "No #[contracterror] enums found."
 	}
 
@@ -27,15 +37,17 @@ export function toText(enums, findings) {
 	const unresolved = enums.flatMap((declaration) => declaration.variants).filter((variant) => variant.valueState === "unresolved").length
 	if (unresolved > 0) lines.push(`${unresolved} explicit discriminant(s) could not be resolved and were not checked.`, "")
 
-	for (const finding of findings) {
-		lines.push(`${finding.severity}: ${finding.file}:${finding.line}  [${finding.rule}]`)
+	for (const finding of listed) {
+		const colour = color ? SEVERITY_COLOURS[finding.severity] : undefined
+		const severity = colour ? `${colour}${finding.severity}${RESET}` : finding.severity
+		lines.push(`${severity}: ${finding.file}:${finding.line}  [${finding.rule}]`)
 		lines.push(`  ${finding.message}`)
 	}
 
 	const counts = summarize(findings)
 	lines.push("")
 	lines.push(
-		`${enums.length} enum(s), ${counts.errors} error(s), ${counts.warnings} warning(s).`,
+		`${enums.length} enum(s), ${counts.errors} error(s), ${counts.warnings} warning(s).${omitted > 0 ? ` ${omitted} finding(s) omitted.` : ""}`,
 	)
 
 	return lines.join("\n")
@@ -73,16 +85,20 @@ function escapeMarkdownCodeCell(value) {
  *
  * Table cells collapse line breaks (`\r\n`, `\r`, `\n`) to single spaces and
  * escape backslashes (`\`) and pipes (`|`) without modifying underlying data.
+ * `maxFindings` caps the findings listed and notes how many were omitted.
  *
  * @param {import("./parse.js").ErrorEnum[]} enums
  * @param {import("./analyze.js").Finding[]} findings
+ * @param {{ maxFindings?: number | null }} [options]
  */
-export function toMarkdown(enums, findings) {
+export function toMarkdown(enums, findings, { maxFindings = null } = {}) {
+	const listed = maxFindings === null ? findings : findings.slice(0, maxFindings)
+	const omitted = findings.length - listed.length
 	const lines = ["# Contract error registry", ""]
 
 	if (enums.length === 0) {
-		lines.push("No `#[contracterror]` enums found.")
-		return lines.join("\n")
+		lines.push("No `#[contracterror]` enums found.", "")
+		if (findings.length === 0) return lines.join("\n").trimEnd()
 	}
 
 	lines.push("| Code | Enum | Variant | Source |")
@@ -124,11 +140,12 @@ export function toMarkdown(enums, findings) {
 	} else {
 		lines.push("| Severity | Rule | Location | Detail |")
 		lines.push("| --- | --- | --- | --- |")
-		for (const finding of findings) {
+		for (const finding of listed) {
 			lines.push(
 				`| ${escapeMarkdownCell(finding.severity)} | \`${escapeMarkdownCodeCell(finding.rule)}\` | ${escapeMarkdownCell(`${finding.file}:${finding.line}`)} | ${escapeMarkdownCell(finding.message)} |`,
 			)
 		}
+		if (omitted > 0) lines.push("", `${omitted} finding(s) omitted.`)
 	}
 
 	return lines.join("\n")

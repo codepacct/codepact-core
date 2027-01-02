@@ -1,7 +1,8 @@
 import test from "node:test"
 import assert from "node:assert/strict"
+import { readFileSync } from "node:fs"
 
-import { toMarkdown, toGithubAnnotations } from "../src/report.js"
+import { toText, toMarkdown, toGithubAnnotations } from "../src/report.js"
 
 function countUnescapedPipes(line) {
 	let count = 0
@@ -131,4 +132,31 @@ test("toGithubAnnotations escapes percent signs, line breaks, colons, and commas
 			"::warning::Line A%0DLine B",
 		].join("\n"),
 	)
+})
+
+test("toMarkdown matches the committed golden document", () => {
+	const readFixture = (name) =>
+		readFileSync(new URL(`./fixtures/markdown-golden/${name}`, import.meta.url), "utf8").replace(/\r\n?/g, "\n")
+	const enums = JSON.parse(readFixture("enums.json"))
+	const findings = JSON.parse(readFixture("findings.json"))
+
+	assert.equal(toMarkdown(enums, findings) + "\n", readFixture("expected.md"))
+})
+
+const mixedFindings = [
+	{ rule: "code-collision", severity: "error", file: "a.rs", line: 1, message: "first" },
+	{ rule: "implicit-discriminant", severity: "warning", file: "a.rs", line: 2, message: "second" },
+]
+
+test("toText paints errors red and warnings yellow when colour is enabled", () => {
+	const output = toText([], mixedFindings, { color: true })
+
+	assert.ok(output.includes("\x1b[31merror\x1b[0m: a.rs:1"), output)
+	assert.ok(output.includes("\x1b[33mwarning\x1b[0m: a.rs:2"), output)
+})
+
+test("toText and toMarkdown emit no escape codes unless colour is asked for", () => {
+	assert.ok(!toText([], mixedFindings).includes("\x1b"))
+	assert.ok(!toText([], mixedFindings, { color: false }).includes("\x1b"))
+	assert.ok(!toMarkdown([], mixedFindings, { color: true }).includes("\x1b"))
 })

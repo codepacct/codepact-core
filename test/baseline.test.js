@@ -75,6 +75,21 @@ test("malformed, duplicate, ambiguous and conflicting baselines fail closed", (t
 	assert.equal(run("--write-baseline", "ambiguous.json").status, 2)
 })
 
+test("unreadable or malformed baseline errors name the baseline file", (t) => {
+	const { dir, run } = fixture(t)
+	let r = run("--baseline", "missing.json")
+	assert.equal(r.status, 2)
+	assert.match(r.stderr, /Unable to read baseline "missing\.json": ENOENT/)
+	writeFileSync(join(dir, "bad.json"), "{\"version\": 1 x}")
+	r = run("--baseline", "bad.json")
+	assert.equal(r.status, 2)
+	assert.match(r.stderr, /Unable to parse baseline "bad\.json": .*position \d+/)
+	assert.equal(run("--write-baseline", "good.json").status, 0)
+	r = run("--baseline", "good.json", "--json")
+	assert.equal(r.status, 0, r.stderr)
+	assert.equal(r.stderr, "")
+})
+
 test("baseline files cannot be overwritten, including via aliases and hard links", (t) => {
 	const { dir, run } = fixture(t)
 	assert.equal(run("--write-baseline", "b.json").status, 0)
