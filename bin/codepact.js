@@ -306,6 +306,7 @@ function main() {
 	const color = (format === null || format === "text") && !options.noColor && !options.out && process.env.NO_COLOR === undefined && process.stdout.isTTY === true
 
 	let output
+	if (format === "json") output = JSON.stringify({ version: VERSION, enums, findings, ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
 	if (options.summary) output = `${enums.length} enum(s), ${counts.errors} error(s), ${counts.warnings} warning(s).`
 	else if (format === "json") output = JSON.stringify({ enums, findings: listed, ...(omitted > 0 ? { omittedFindings: omitted } : {}), ...(baselineStatus ? { baseline: baselineStatus } : {}) }, null, 2)
 	else {
