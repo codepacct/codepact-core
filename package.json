@@ -30,6 +30,7 @@
     "node": ">=20.0.0"
   },
   "scripts": {
+    "lint": "node scripts/lint.js",
     "test": "node --test test/parse.test.js test/analyze.test.js test/report.test.js test/config.test.js test/cli.test.js test/baseline.test.js test/pack.test.js",
     "lint": "python scripts/ci_checks.py",
     "security": "npm audit --audit-level=high",
